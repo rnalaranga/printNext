@@ -20,9 +20,52 @@ public class SystemSettingsService {
     private final SystemSettingsRepository repository;
     private final AuditService auditService;
 
+    private volatile int cachedEwbMenuTimeoutSecs = 30;
+    private volatile int cachedWalkupSetupTimeoutSecs = 45;
+    private volatile int cachedPostJobLockDelaySecs = 15;
+    private volatile int cachedNativeSwitchPulseSecs = 1;
+    private volatile boolean cacheInitialized = false;
+
     public SystemSettingsService(SystemSettingsRepository repository, AuditService auditService) {
         this.repository = repository;
         this.auditService = auditService;
+    }
+
+    private void syncCache(SystemSettingsEntity s) {
+        if (s == null) return;
+        this.cachedEwbMenuTimeoutSecs = s.getInactivityTimeoutSecs() != null ? s.getInactivityTimeoutSecs() : 30;
+        this.cachedWalkupSetupTimeoutSecs = s.getWalkupSetupTimeoutSecs() != null ? s.getWalkupSetupTimeoutSecs() : 45;
+        this.cachedPostJobLockDelaySecs = s.getPostJobLockDelaySecs() != null ? s.getPostJobLockDelaySecs() : 15;
+        this.cachedNativeSwitchPulseSecs = s.getNativeSwitchPulseSecs() != null ? s.getNativeSwitchPulseSecs() : 1;
+        this.cacheInitialized = true;
+    }
+
+    private void ensureCacheLoaded() {
+        if (!cacheInitialized) {
+            try {
+                getOrCreateSettings();
+            } catch (Exception ignored) {}
+        }
+    }
+
+    public int getEwbMenuTimeoutSecs() {
+        ensureCacheLoaded();
+        return cachedEwbMenuTimeoutSecs;
+    }
+
+    public int getWalkupSetupTimeoutSecs() {
+        ensureCacheLoaded();
+        return cachedWalkupSetupTimeoutSecs;
+    }
+
+    public int getPostJobLockDelaySecs() {
+        ensureCacheLoaded();
+        return cachedPostJobLockDelaySecs;
+    }
+
+    public int getNativeSwitchPulseSecs() {
+        ensureCacheLoaded();
+        return cachedNativeSwitchPulseSecs;
     }
 
     /**
@@ -30,18 +73,23 @@ public class SystemSettingsService {
      */
     @Transactional
     public SystemSettingsEntity getOrCreateSettings() {
-        return repository.findById(DEFAULT_SETTINGS_ID).orElseGet(() -> {
+        SystemSettingsEntity entity = repository.findById(DEFAULT_SETTINGS_ID).orElseGet(() -> {
             SystemSettingsEntity defaults = new SystemSettingsEntity(DEFAULT_SETTINGS_ID);
             defaults.setOrganizationName("RR Secure Print");
             defaults.setSystemTitle("nexPrint");
             defaults.setSystemSubtitle("Print Management");
             defaults.setPrimaryColor("#1D4ED8");
-            defaults.setInactivityTimeoutSecs(60);
+            defaults.setInactivityTimeoutSecs(30);
+            defaults.setWalkupSetupTimeoutSecs(45);
+            defaults.setPostJobLockDelaySecs(15);
+            defaults.setNativeSwitchPulseSecs(1);
             defaults.setJobExpiryMinutes(60);
             defaults.setSupportContact("IT Helpdesk");
             defaults.setUpdatedAt(Instant.now());
             return repository.save(defaults);
         });
+        syncCache(entity);
+        return entity;
     }
 
     /**
@@ -69,6 +117,9 @@ public class SystemSettingsService {
         dto.setSmtpUseSsl(entity.getSmtpUseSsl());
         dto.setScanToEmailEnabled(entity.getScanToEmailEnabled());
         dto.setDefaultScanSubject(entity.getDefaultScanSubject());
+        dto.setWalkupSetupTimeoutSecs(entity.getWalkupSetupTimeoutSecs() != null ? entity.getWalkupSetupTimeoutSecs() : 45);
+        dto.setPostJobLockDelaySecs(entity.getPostJobLockDelaySecs() != null ? entity.getPostJobLockDelaySecs() : 15);
+        dto.setNativeSwitchPulseSecs(entity.getNativeSwitchPulseSecs() != null ? entity.getNativeSwitchPulseSecs() : 1);
         dto.setJobExpiryMinutes(entity.getJobExpiryMinutes() != null ? entity.getJobExpiryMinutes() : 60);
         return dto;
     }
@@ -94,6 +145,15 @@ public class SystemSettingsService {
         }
         if (dto.getInactivityTimeoutSecs() != null && dto.getInactivityTimeoutSecs() >= 10 && dto.getInactivityTimeoutSecs() <= 3600) {
             settings.setInactivityTimeoutSecs(dto.getInactivityTimeoutSecs());
+        }
+        if (dto.getWalkupSetupTimeoutSecs() != null && dto.getWalkupSetupTimeoutSecs() >= 10 && dto.getWalkupSetupTimeoutSecs() <= 600) {
+            settings.setWalkupSetupTimeoutSecs(dto.getWalkupSetupTimeoutSecs());
+        }
+        if (dto.getPostJobLockDelaySecs() != null && dto.getPostJobLockDelaySecs() >= 5 && dto.getPostJobLockDelaySecs() <= 300) {
+            settings.setPostJobLockDelaySecs(dto.getPostJobLockDelaySecs());
+        }
+        if (dto.getNativeSwitchPulseSecs() != null && dto.getNativeSwitchPulseSecs() >= 1 && dto.getNativeSwitchPulseSecs() <= 10) {
+            settings.setNativeSwitchPulseSecs(dto.getNativeSwitchPulseSecs());
         }
         if (dto.getJobExpiryMinutes() != null && dto.getJobExpiryMinutes() >= 1 && dto.getJobExpiryMinutes() <= 10080) {
             settings.setJobExpiryMinutes(dto.getJobExpiryMinutes());
@@ -135,6 +195,7 @@ public class SystemSettingsService {
 
         settings.setUpdatedAt(Instant.now());
         SystemSettingsEntity saved = repository.save(settings);
+        syncCache(saved);
 
         auditService.logEvent(
                 "SYSTEM_SETTINGS_UPDATED",
@@ -227,7 +288,10 @@ public class SystemSettingsService {
         branding.put("logoData", settings.getLogoData());
         branding.put("logoFilename", settings.getLogoFilename());
         branding.put("primaryColor", settings.getPrimaryColor());
-        branding.put("inactivityTimeoutSecs", settings.getInactivityTimeoutSecs());
+        branding.put("inactivityTimeoutSecs", settings.getInactivityTimeoutSecs() != null ? settings.getInactivityTimeoutSecs() : 30);
+        branding.put("walkupSetupTimeoutSecs", settings.getWalkupSetupTimeoutSecs() != null ? settings.getWalkupSetupTimeoutSecs() : 45);
+        branding.put("postJobLockDelaySecs", settings.getPostJobLockDelaySecs() != null ? settings.getPostJobLockDelaySecs() : 15);
+        branding.put("nativeSwitchPulseSecs", settings.getNativeSwitchPulseSecs() != null ? settings.getNativeSwitchPulseSecs() : 1);
         branding.put("jobExpiryMinutes", settings.getJobExpiryMinutes() != null ? settings.getJobExpiryMinutes() : 60);
         branding.put("supportContact", settings.getSupportContact());
         return branding;

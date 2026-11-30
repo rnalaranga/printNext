@@ -3359,13 +3359,19 @@
         var titleInput = document.getElementById('settingSystemTitle');
         var subInput = document.getElementById('settingSystemSubtitle');
         var timeoutInput = document.getElementById('settingInactivityTimeout');
+        var walkupSetupInput = document.getElementById('settingWalkupSetupTimeout');
+        var postJobDelayInput = document.getElementById('settingPostJobLockDelay');
+        var switchPulseInput = document.getElementById('settingNativeSwitchPulse');
         var jobExpiryInput = document.getElementById('settingJobExpiryMinutes');
         var supportInput = document.getElementById('settingSupportContact');
 
         if (orgInput) orgInput.value = settings.organizationName || '';
         if (titleInput) titleInput.value = settings.systemTitle || '';
         if (subInput) subInput.value = settings.systemSubtitle || '';
-        if (timeoutInput) timeoutInput.value = settings.inactivityTimeoutSecs || 60;
+        if (timeoutInput) timeoutInput.value = settings.inactivityTimeoutSecs || 30;
+        if (walkupSetupInput) walkupSetupInput.value = settings.walkupSetupTimeoutSecs || 45;
+        if (postJobDelayInput) postJobDelayInput.value = settings.postJobLockDelaySecs || 15;
+        if (switchPulseInput) switchPulseInput.value = settings.nativeSwitchPulseSecs || 1;
         if (jobExpiryInput) jobExpiryInput.value = settings.jobExpiryMinutes || 60;
         if (supportInput) supportInput.value = settings.supportContact || '';
 
@@ -3609,7 +3615,13 @@
     var orgName = (document.getElementById('settingOrgName').value || '').trim();
     var title = (document.getElementById('settingSystemTitle').value || '').trim();
     var subtitle = (document.getElementById('settingSystemSubtitle').value || '').trim();
-    var timeout = parseInt(document.getElementById('settingInactivityTimeout').value, 10) || 60;
+    var timeout = parseInt(document.getElementById('settingInactivityTimeout').value, 10) || 30;
+    var walkupSetupEl = document.getElementById('settingWalkupSetupTimeout');
+    var walkupSetupSecs = walkupSetupEl ? (parseInt(walkupSetupEl.value, 10) || 45) : 45;
+    var postJobEl = document.getElementById('settingPostJobLockDelay');
+    var postJobSecs = postJobEl ? (parseInt(postJobEl.value, 10) || 15) : 15;
+    var switchPulseEl = document.getElementById('settingNativeSwitchPulse');
+    var switchPulseSecs = switchPulseEl ? (parseInt(switchPulseEl.value, 10) || 1) : 1;
     var jobExpiryEl = document.getElementById('settingJobExpiryMinutes');
     var jobExpiryMins = jobExpiryEl ? (parseInt(jobExpiryEl.value, 10) || 60) : 60;
     var support = (document.getElementById('settingSupportContact').value || '').trim();
@@ -3638,6 +3650,9 @@
         systemTitle: title,
         systemSubtitle: subtitle,
         inactivityTimeoutSecs: timeout,
+        walkupSetupTimeoutSecs: walkupSetupSecs,
+        postJobLockDelaySecs: postJobSecs,
+        nativeSwitchPulseSecs: switchPulseSecs,
         jobExpiryMinutes: jobExpiryMins,
         supportContact: support
       })

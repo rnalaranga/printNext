@@ -31,6 +31,15 @@ public class SystemSettingsEntity {
     @Column(name = "inactivity_timeout_secs")
     private Integer inactivityTimeoutSecs = 60;
 
+    @Column(name = "walkup_setup_timeout_secs")
+    private Integer walkupSetupTimeoutSecs = 45;
+
+    @Column(name = "post_job_lock_delay_secs")
+    private Integer postJobLockDelaySecs = 15;
+
+    @Column(name = "native_switch_pulse_secs")
+    private Integer nativeSwitchPulseSecs = 1;
+
     @Column(name = "job_expiry_minutes")
     private Integer jobExpiryMinutes = 60;
 
@@ -141,6 +150,30 @@ public class SystemSettingsEntity {
 
     public void setInactivityTimeoutSecs(Integer inactivityTimeoutSecs) {
         this.inactivityTimeoutSecs = inactivityTimeoutSecs;
+    }
+
+    public Integer getWalkupSetupTimeoutSecs() {
+        return walkupSetupTimeoutSecs;
+    }
+
+    public void setWalkupSetupTimeoutSecs(Integer walkupSetupTimeoutSecs) {
+        this.walkupSetupTimeoutSecs = walkupSetupTimeoutSecs;
+    }
+
+    public Integer getPostJobLockDelaySecs() {
+        return postJobLockDelaySecs;
+    }
+
+    public void setPostJobLockDelaySecs(Integer postJobLockDelaySecs) {
+        this.postJobLockDelaySecs = postJobLockDelaySecs;
+    }
+
+    public Integer getNativeSwitchPulseSecs() {
+        return nativeSwitchPulseSecs;
+    }
+
+    public void setNativeSwitchPulseSecs(Integer nativeSwitchPulseSecs) {
+        this.nativeSwitchPulseSecs = nativeSwitchPulseSecs;
     }
 
     public Integer getJobExpiryMinutes() {

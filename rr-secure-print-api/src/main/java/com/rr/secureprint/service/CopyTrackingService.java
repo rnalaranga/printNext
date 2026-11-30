@@ -48,10 +48,24 @@ public class CopyTrackingService {
     private final ToshibaEwbService toshibaEwbService;
     private final ScanJobRepository scanJobRepository;
     private final PrintJobRepository printJobRepository;
+    @Autowired(required = false)
+    private SystemSettingsService systemSettingsService;
     private final HttpClient httpClient;
     private final java.util.Map<String, Long> postJobAutoLockDeadlineByIp = new java.util.concurrent.ConcurrentHashMap<>();
     private final java.util.Map<String, Long> lastLogoutLockTimeByIp = new java.util.concurrent.ConcurrentHashMap<>();
     private final java.util.Map<String, Instant> lastWalkUpActivityByIp = new java.util.concurrent.ConcurrentHashMap<>();
+
+    public int getWalkupSetupTimeoutSecs() {
+        return systemSettingsService != null ? systemSettingsService.getWalkupSetupTimeoutSecs() : 45;
+    }
+
+    public int getPostJobLockDelaySecs() {
+        return systemSettingsService != null ? systemSettingsService.getPostJobLockDelaySecs() : 15;
+    }
+
+    public int getEwbMenuTimeoutSecs() {
+        return systemSettingsService != null ? systemSettingsService.getEwbMenuTimeoutSecs() : 30;
+    }
 
     /**
      * Represents a terminal session on a specific printer.
@@ -208,18 +222,29 @@ public class CopyTrackingService {
         Instant now = Instant.now();
         TerminalSession session = new TerminalSession(cleanUser, now, null, now, false);
         activeTerminalUsers.put(cleanIp, session);
+        lastWalkUpActivityByIp.put(cleanIp, now);
+        postJobAutoLockDeadlineByIp.remove(cleanIp);
         addToHistory(cleanIp, session);
 
-        // Pre-warm CWS session AND pre-unlock Copy/Scan restriction in background immediately on Login!
-        // Because AuthSettings unlock takes ~3.4s on Toshiba CWS, executing it asynchronously while the
-        // user is viewing the 4-tile App Menu means tapping "Photocopy" has 0ms unlock wait!
+        // Pre-warm CWS session, pre-unlock Copy/Scan restriction, AND pre-arm EWB AutoClearTimer=1s in background on Login!
+        // Because AuthSettings unlock takes ~3.4s on Toshiba CWS, executing both asynchronously while the
+        // user is viewing the 4-tile App Menu means tapping "Photocopy" or "Scan" only needs DefaultScreen switch!
         printerRepository.findByIpAddress(cleanIp).ifPresent(p -> {
             if (!"TOSHIBA_OLD".equalsIgnoreCase(p.getDeviceGeneration())) {
                 CompletableFuture.runAsync(() -> {
                     try {
+                        int pulseSecs = systemSettingsService != null ? systemSettingsService.getNativeSwitchPulseSecs() : 1;
                         boolean preUnlocked = toshibaEwbService.setCopyRestriction(
                                 p.getIpAddress(), p.getAdminUsername(), p.getAdminPassword(), false, false);
-                        LOGGER.info("[PRE-UNLOCK ON LOGIN] Pre-unlocked device functions for '" + cleanUser + "' on " + p.getIpAddress() + ": " + preUnlocked);
+                        boolean preArmedTimer = toshibaEwbService.setEwbAutoClearTimer(
+                                p.getIpAddress(), p.getAdminUsername(), p.getAdminPassword(), pulseSecs, false);
+                        boolean is28Series = "TOSHIBA_28".equalsIgnoreCase(p.getDeviceGeneration())
+                                || (p.getSeriesName() != null && p.getSeriesName().contains("28"));
+                        if (is28Series) {
+                            toshibaEwbService.enableVncServer(p.getIpAddress(), p.getAdminUsername(), p.getAdminPassword());
+                        }
+                        LOGGER.info("[PRE-UNLOCK ON LOGIN] Pre-unlocked device functions & pre-armed AutoClear=" + pulseSecs + "s for '" + cleanUser + "' on " + p.getIpAddress() +
+                                ": unlocked=" + preUnlocked + ", timerArmed=" + preArmedTimer + ", vnc28=" + is28Series);
                     } catch (Exception ignored) {}
                 });
             }
@@ -241,9 +266,11 @@ public class CopyTrackingService {
         TerminalSession session = new TerminalSession(cleanUser, now, null, now, true);
         activeTerminalUsers.put(cleanIp, session);
         lastWalkUpActivityByIp.put(cleanIp, now);
+        postJobAutoLockDeadlineByIp.remove(cleanIp);
         addToHistory(cleanIp, session);
 
-        LOGGER.info("[TERMINAL SESSION] Walk-up Copy/Scan mode activated for user '" + cleanUser + "' on IP " + cleanIp);
+        LOGGER.info("[TERMINAL SESSION] Walk-up Copy/Scan mode activated for user '" + cleanUser + "' on IP " + cleanIp +
+                " (Stage A Setup Timeout: " + getWalkupSetupTimeoutSecs() + "s, Stage B Post-Job Lock: " + getPostJobLockDelaySecs() + "s)");
     }
 
     public void extendWalkUpActivity(String printerIp) {
@@ -251,7 +278,42 @@ public class CopyTrackingService {
         String cleanIp = printerIp.trim();
         lastWalkUpActivityByIp.put(cleanIp, Instant.now());
         if (postJobAutoLockDeadlineByIp.containsKey(cleanIp)) {
-            postJobAutoLockDeadlineByIp.put(cleanIp, System.currentTimeMillis() + 15000L);
+            postJobAutoLockDeadlineByIp.put(cleanIp, System.currentTimeMillis() + (getPostJobLockDelaySecs() * 1000L));
+        }
+    }
+
+    public void schedulePostJobAutoLock(String printerIp) {
+        if (printerIp == null || printerIp.isBlank()) return;
+        String cleanIp = printerIp.trim();
+        int delaySecs = getPostJobLockDelaySecs();
+        lastWalkUpActivityByIp.put(cleanIp, Instant.now());
+        postJobAutoLockDeadlineByIp.put(cleanIp, System.currentTimeMillis() + (delaySecs * 1000L));
+    }
+
+    public boolean isPostJobStage(String printerIp) {
+        if (printerIp == null || printerIp.isBlank()) return false;
+        return postJobAutoLockDeadlineByIp.containsKey(printerIp.trim());
+    }
+
+    public int getRemainingSessionSeconds(String printerIp) {
+        if (printerIp == null || printerIp.isBlank()) return 0;
+        String cleanIp = printerIp.trim();
+        TerminalSession session = activeTerminalUsers.get(cleanIp);
+        if (session == null || !session.isActive()) return 0;
+
+        if (session.isWalkUp()) {
+            Long deadlineMs = postJobAutoLockDeadlineByIp.get(cleanIp);
+            if (deadlineMs != null) {
+                long remMs = deadlineMs - System.currentTimeMillis();
+                return (int) Math.max(0, (remMs + 999) / 1000);
+            }
+            Instant lastAct = lastWalkUpActivityByIp.getOrDefault(cleanIp, session.loginTime());
+            long elapsed = Duration.between(lastAct, Instant.now()).getSeconds();
+            return (int) Math.max(0, getWalkupSetupTimeoutSecs() - elapsed);
+        } else {
+            Instant lastAct = lastWalkUpActivityByIp.getOrDefault(cleanIp, session.loginTime());
+            long elapsed = Duration.between(lastAct, Instant.now()).getSeconds();
+            return (int) Math.max(0, getEwbMenuTimeoutSecs() - elapsed);
         }
     }
 
@@ -320,8 +382,11 @@ public class CopyTrackingService {
                             pollPrinterJobLogs(p);
                         }
                         if (!hasActiveSession(cleanIp)) {
-                            // Purge native MFP logs so no completed jobs remain on the physical touch screen
+                            // Purge native MFP logs and any stuck/error queued jobs when idle
                             toshibaEwbService.clearJobLogs(p.getIpAddress(), p.getAdminUsername(), p.getAdminPassword());
+                            if (!isPrinterHardwareBusy(cleanIp)) {
+                                toshibaEwbService.cancelAllQueuedJobs(p.getIpAddress(), p.getAdminUsername(), p.getAdminPassword());
+                            }
                         }
                     } catch (Exception ex) {
                         LOGGER.warning("Could not lock copy on " + cleanIp + ": " + ex.getMessage());
@@ -711,28 +776,34 @@ public class CopyTrackingService {
                         && !"TOSHIBA_OLD".equalsIgnoreCase(printerOpt.get().getDeviceGeneration())
                         && toshibaEwbService.isPrinterInEnergySave(ip, printerOpt.get().getAdminUsername(), printerOpt.get().getAdminPassword());
 
+                int walkupSetupSecs = getWalkupSetupTimeoutSecs();
+                int postJobSecs = getPostJobLockDelaySecs();
+                int ewbMenuSecs = getEwbMenuTimeoutSecs();
+
                 if (inEnergySave) {
                     shouldLock = true;
                     lockReason = "Physical SLEEP / Energy Saver button detected";
                 } else if (session.isWalkUp()) {
                     Instant lastActivity = lastWalkUpActivityByIp.getOrDefault(ip, session.loginTime());
                     long idleWalkUpSeconds = Duration.between(lastActivity, now).getSeconds();
-                    if (postJobTimeout || idleWalkUpSeconds > 16) {
+                    if (postJobTimeout || idleWalkUpSeconds > walkupSetupSecs) {
                         if (isPrinterHardwareBusy(ip)) {
-                            extendWalkUpActivity(ip);
-                            LOGGER.info("[AUTO-LOCK WATCHDOG] Printer " + ip + " is actively PRINTING/COPYING via SNMP. Extending walk-up session.");
+                            schedulePostJobAutoLock(ip);
+                            LOGGER.info("[AUTO-LOCK WATCHDOG] Printer " + ip + " is actively PRINTING/COPYING via SNMP. Extending walk-up session & scheduling " + postJobSecs + "s post-job lock.");
                         } else if (postJobTimeout) {
                             shouldLock = true;
-                            lockReason = "Job completed (15s post-job auto-lock)";
+                            lockReason = "Job completed (" + postJobSecs + "s post-job auto-lock)";
                         } else {
                             shouldLock = true;
-                            lockReason = "Walk-up session idle timeout (16s without activity)";
+                            lockReason = "Walk-up session setup idle timeout (" + walkupSetupSecs + "s without activity)";
                         }
                     }
                 } else {
-                    if (secondsSinceHeartbeat > 20 || totalSessionSeconds > 35) {
+                    Instant lastActivity = lastWalkUpActivityByIp.getOrDefault(ip, session.loginTime());
+                    long idleMenuSeconds = Duration.between(lastActivity, now).getSeconds();
+                    if (secondsSinceHeartbeat > 20 || idleMenuSeconds > (ewbMenuSecs + 5)) {
                         shouldLock = true;
-                        lockReason = (secondsSinceHeartbeat > 20 ? secondsSinceHeartbeat + "s without heartbeat" : totalSessionSeconds + "s session timeout") + " (EWB foreground idle/sleep)";
+                        lockReason = (secondsSinceHeartbeat > 20 ? secondsSinceHeartbeat + "s without heartbeat" : idleMenuSeconds + "s session timeout") + " (EWB foreground idle/sleep)";
                     }
                 }
 
@@ -779,6 +850,9 @@ public class CopyTrackingService {
                 }
                 pollPrinterJobLogs(printer);
                 toshibaEwbService.clearJobLogs(printer.getIpAddress(), printer.getAdminUsername(), printer.getAdminPassword());
+                if (!isPrinterHardwareBusy(printer.getIpAddress())) {
+                    toshibaEwbService.cancelAllQueuedJobs(printer.getIpAddress(), printer.getAdminUsername(), printer.getAdminPassword());
+                }
             } catch (Exception e) {
                 LOGGER.fine("[COPY POLL] Error polling " + printer.getName() + " (" + printer.getIpAddress() + "): " + e.getMessage());
             }
@@ -910,9 +984,8 @@ public class CopyTrackingService {
                     copyCount++;
                     TerminalSession activeSession = activeTerminalUsers.get(printer.getIpAddress());
                     if (activeSession != null && activeSession.isWalkUp()) {
-                        lastWalkUpActivityByIp.put(printer.getIpAddress(), Instant.now());
-                        postJobAutoLockDeadlineByIp.put(printer.getIpAddress(), System.currentTimeMillis() + 15000L);
-                        LOGGER.info("[AUTO-LOCK] New physical copy job completed on " + printer.getIpAddress() + ". Auto-lock scheduled in 15s.");
+                        schedulePostJobAutoLock(printer.getIpAddress());
+                        LOGGER.info("[AUTO-LOCK] New physical copy job completed on " + printer.getIpAddress() + ". Auto-lock scheduled in " + getPostJobLockDelaySecs() + "s.");
                     }
                 }
             } else if ((jobType != null && (jobType.toLowerCase().contains("scan") || jobType.toLowerCase().contains("email") || jobType.toLowerCase().contains("efiling")))
@@ -922,9 +995,8 @@ public class CopyTrackingService {
                     scanCount++;
                     TerminalSession activeSession = activeTerminalUsers.get(printer.getIpAddress());
                     if (activeSession != null && activeSession.isWalkUp()) {
-                        lastWalkUpActivityByIp.put(printer.getIpAddress(), Instant.now());
-                        postJobAutoLockDeadlineByIp.put(printer.getIpAddress(), System.currentTimeMillis() + 15000L);
-                        LOGGER.info("[AUTO-LOCK] New physical scan job completed on " + printer.getIpAddress() + ". Auto-lock scheduled in 15s.");
+                        schedulePostJobAutoLock(printer.getIpAddress());
+                        LOGGER.info("[AUTO-LOCK] New physical scan job completed on " + printer.getIpAddress() + ". Auto-lock scheduled in " + getPostJobLockDelaySecs() + "s.");
                     }
                 }
             } else if (jobType != null && (jobType.equalsIgnoreCase("DirectPrint")
@@ -937,9 +1009,8 @@ public class CopyTrackingService {
                     usbCount++;
                     TerminalSession activeSession = activeTerminalUsers.get(printer.getIpAddress());
                     if (activeSession != null && activeSession.isWalkUp()) {
-                        lastWalkUpActivityByIp.put(printer.getIpAddress(), Instant.now());
-                        postJobAutoLockDeadlineByIp.put(printer.getIpAddress(), System.currentTimeMillis() + 15000L);
-                        LOGGER.info("[AUTO-LOCK] New physical USB print job completed on " + printer.getIpAddress() + ". Auto-lock scheduled in 15s.");
+                        schedulePostJobAutoLock(printer.getIpAddress());
+                        LOGGER.info("[AUTO-LOCK] New physical USB print job completed on " + printer.getIpAddress() + ". Auto-lock scheduled in " + getPostJobLockDelaySecs() + "s.");
                     }
                 }
             }

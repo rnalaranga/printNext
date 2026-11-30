@@ -238,6 +238,10 @@ public class StationController {
             printerOpt = printerRepository.findByIpAddress(clientIp.trim());
         }
 
+        final int pulseSecs = systemSettingsService.getNativeSwitchPulseSecs();
+        final int walkupSetupSecs = systemSettingsService.getWalkupSetupTimeoutSecs();
+        final int postJobSecs = systemSettingsService.getPostJobLockDelaySecs();
+
         boolean[] screenSuccess = { false };
         printerOpt.ifPresent(p -> {
             try {
@@ -249,8 +253,10 @@ public class StationController {
                     String targetScreen = "SCAN".equalsIgnoreCase(mode) ? "Scan"
                             : (("USB".equalsIgnoreCase(mode) || "PRINT".equalsIgnoreCase(mode)) ? "Print"
                             : ("HOME".equalsIgnoreCase(mode) ? "Home" : "Copy"));
+                    boolean is28Series = "TOSHIBA_28".equalsIgnoreCase(p.getDeviceGeneration())
+                            || (p.getSeriesName() != null && p.getSeriesName().contains("28"));
                     boolean unlockOk = switchScreen
-                            ? toshibaEwbService.unlockCopyAndSetDefaultScreen(p.getIpAddress(), p.getAdminUsername(), p.getAdminPassword(), targetScreen)
+                            ? toshibaEwbService.unlockCopyAndSetDefaultScreen(p.getIpAddress(), p.getAdminUsername(), p.getAdminPassword(), targetScreen, pulseSecs, is28Series)
                             : toshibaEwbService.setCopyRestriction(p.getIpAddress(), p.getAdminUsername(), p.getAdminPassword(), false, true);
                     if (!unlockOk && switchScreen) {
                         unlockOk = toshibaEwbService.setCopyRestriction(p.getIpAddress(), p.getAdminUsername(), p.getAdminPassword(), false, true);
@@ -259,21 +265,8 @@ public class StationController {
                         unlockedPrinters.add(p.getIpAddress());
                         screenSuccess[0] = true;
                         copyTrackingService.registerWalkUpSession(p.getIpAddress(), username);
-                        log.info("[STATION CONTROLLER] Device function unlocked & DefaultScreen={} on {}. Physical engine is open.",
-                                targetScreen, p.getIpAddress());
-                        if (switchScreen && !"EWB".equalsIgnoreCase(targetScreen)) {
-                            final String ip = p.getIpAddress();
-                            final String admUser = p.getAdminUsername();
-                            final String admPass = p.getAdminPassword();
-                            CompletableFuture.delayedExecutor(3, java.util.concurrent.TimeUnit.SECONDS).execute(() -> {
-                                try {
-                                    boolean restored = toshibaEwbService.setDefaultScreen(ip, admUser, admPass, "EWB");
-                                    log.info("[STATION CONTROLLER] Pre-restored DefaultScreen=EWB (& AutoClear=15s) on {} after 3s walk-up transition: {}", ip, restored);
-                                } catch (Exception ex) {
-                                    log.debug("[STATION CONTROLLER] Pre-restore DefaultScreen=EWB error on {}: {}", ip, ex.getMessage());
-                                }
-                            });
-                        }
+                        log.info("[STATION CONTROLLER] Device function unlocked & DefaultScreen={} (pulse={}s, setupTimeout={}s, postJobLock={}s) on {}. Physical engine is open.",
+                                targetScreen, pulseSecs, walkupSetupSecs, postJobSecs, p.getIpAddress());
                     } else {
                         log.error("[STATION CONTROLLER] Failed to unlock device functions on {}", p.getIpAddress());
                     }
@@ -335,6 +328,9 @@ public class StationController {
                 "success", screenSuccess[0],
                 "mode", mode,
                 "screenSwitched", screenSuccess[0],
+                "walkupSetupTimeoutSecs", walkupSetupSecs,
+                "postJobLockDelaySecs", postJobSecs,
+                "nativeSwitchPulseSecs", pulseSecs,
                 "message", msg
         ));
     }
@@ -370,16 +366,8 @@ public class StationController {
         }
 
         printerOpt.ifPresent(p -> {
-            log.info("[STATION CONTROLLER] Native copy/scan screen active on {} - pre-restoring DefaultScreen=EWB", p.getIpAddress());
-            if (!"TOSHIBA_OLD".equalsIgnoreCase(p.getDeviceGeneration())) {
-                CompletableFuture.runAsync(() -> {
-                    try {
-                        toshibaEwbService.setDefaultScreen(p.getIpAddress(), p.getAdminUsername(), p.getAdminPassword(), "EWB", false);
-                    } catch (Exception ex) {
-                        log.debug("Could not pre-restore DefaultScreen=EWB on {}: {}", p.getIpAddress(), ex.getMessage());
-                    }
-                });
-            }
+            log.info("[STATION CONTROLLER] Native copy/scan screen active on {} - walk-up session in progress", p.getIpAddress());
+            copyTrackingService.extendWalkUpActivity(p.getIpAddress());
         });
 
         return ResponseEntity.ok(Map.of("success", true));
@@ -650,15 +638,23 @@ public class StationController {
                     }
                 } catch (Exception ignored) {}
             }
+            boolean userActivity = body != null && "true".equalsIgnoreCase(body.get("userActivity"));
+            if (hasActiveSession && userActivity) {
+                copyTrackingService.extendWalkUpActivity(p.getIpAddress());
+            }
             boolean checkBusy = body != null && "true".equalsIgnoreCase(body.get("checkBusy"));
             boolean printerBusy = hasActiveSession && checkBusy && copyTrackingService.isPrinterHardwareBusy(p.getIpAddress());
             if (printerBusy) {
-                copyTrackingService.extendWalkUpActivity(p.getIpAddress());
+                copyTrackingService.schedulePostJobAutoLock(p.getIpAddress());
             }
+            int remainingSecs = hasActiveSession ? copyTrackingService.getRemainingSessionSeconds(p.getIpAddress()) : 0;
+            boolean postJobStage = hasActiveSession && copyTrackingService.isPostJobStage(p.getIpAddress());
             return ResponseEntity.ok(Map.of(
                     "status", "alive",
                     "authenticated", hasActiveSession,
                     "printerBusy", printerBusy,
+                    "remainingSeconds", remainingSecs,
+                    "postJobStage", postJobStage,
                     "printer", p.getPrinterCode()
             ));
         }

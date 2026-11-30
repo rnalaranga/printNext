@@ -44,7 +44,14 @@
     pinBuffer: '',
     jobs: [],
     selectedJobIds: {},
-    inactivitySeconds: 20,
+    inactivitySeconds: 30,
+    timings: {
+      menuTimeout: 30,
+      walkupSetupTimeout: 45,
+      postJobLockDelay: 15,
+      nativeSwitchPulse: 1
+    },
+    hasPendingUserTouch: false,
     timerInterval: null,
     isBusy: false,
     isNativeOperationActive: false
@@ -315,9 +322,18 @@
     }
     var stationCode = (state.station && state.station.printerCode) ? state.station.printerCode : null;
     var stationIp = (state.station && state.station.ipAddress) ? state.station.ipAddress : null;
-    apiRequest('POST', '/api/station/heartbeat', { printerCode: stationCode, printerIp: stationIp }, function (status, data) {
+    var hadTouch = !!state.hasPendingUserTouch;
+    state.hasPendingUserTouch = false;
+    apiRequest('POST', '/api/station/heartbeat', {
+      printerCode: stationCode,
+      printerIp: stationIp,
+      userActivity: hadTouch ? 'true' : 'false'
+    }, function (status, data) {
       if (status === 401 || (data && data.authenticated === false && (state.currentUser || state.isNativeOperationActive))) {
         window.emergencyLockAndLogout('HEARTBEAT_EXPIRED');
+      } else if (state.isNativeOperationActive && data && typeof data.remainingSeconds === 'number' && data.remainingSeconds > 0) {
+        state.inactivitySeconds = data.remainingSeconds;
+        updateTimerText();
       }
     });
   }
@@ -396,6 +412,18 @@
   /* ------------------------------------------------------------------ */
   function applyEwbBranding(branding) {
     if (!branding) return;
+    if (typeof branding.inactivityTimeoutSecs === 'number' && branding.inactivityTimeoutSecs >= 10) {
+      state.timings.menuTimeout = branding.inactivityTimeoutSecs;
+    }
+    if (typeof branding.walkupSetupTimeoutSecs === 'number' && branding.walkupSetupTimeoutSecs >= 10) {
+      state.timings.walkupSetupTimeout = branding.walkupSetupTimeoutSecs;
+    }
+    if (typeof branding.postJobLockDelaySecs === 'number' && branding.postJobLockDelaySecs >= 5) {
+      state.timings.postJobLockDelay = branding.postJobLockDelaySecs;
+    }
+    if (typeof branding.nativeSwitchPulseSecs === 'number' && branding.nativeSwitchPulseSecs >= 1) {
+      state.timings.nativeSwitchPulse = branding.nativeSwitchPulseSecs;
+    }
     var defaultGroup = document.getElementById('ewbDefaultBrandGroup');
     var logoImg = document.getElementById('ewbLogoImg');
     var brandName = document.getElementById('ewbBrandName');
@@ -1313,7 +1341,7 @@
       state.isBusy = false;
       if (success) {
         state.isNativeOperationActive = true;
-        state.inactivitySeconds = 16;
+        state.inactivitySeconds = (data && data.walkupSetupTimeoutSecs) || state.timings.walkupSetupTimeout || 45;
         updateTimerText();
         window.showCopyScreen();
         showAlert('✅ Copy Ready! Switching automatically (or press [HOME] for instant access).', 'success');
@@ -1336,7 +1364,7 @@
       state.isBusy = false;
       if (success) {
         state.isNativeOperationActive = true;
-        state.inactivitySeconds = 16;
+        state.inactivitySeconds = (data && data.walkupSetupTimeoutSecs) || state.timings.walkupSetupTimeout || 45;
         updateTimerText();
         window.showUsbPrintScreen();
         showAlert('✅ USB Print Ready! Switching automatically (or press [HOME] for instant access).', 'success');
@@ -1359,7 +1387,7 @@
       state.isBusy = false;
       if (success) {
         state.isNativeOperationActive = true;
-        state.inactivitySeconds = 16;
+        state.inactivitySeconds = (data && data.walkupSetupTimeoutSecs) || state.timings.walkupSetupTimeout || 45;
         updateTimerText();
         window.showScanScreen();
         updateScanStationUI();
@@ -1413,7 +1441,8 @@
     var stationIp = (state.station && state.station.ipAddress) ? state.station.ipAddress : null;
     var modeLabel = (mode === 'SCAN' ? 'Scanner' : (mode === 'USB' || mode === 'PRINT' ? 'USB Print' : (mode === 'HOME' ? 'Device Home' : 'Photocopier')));
     var nowMs = Date.now ? Date.now() : new Date().getTime();
-    state.nativeTransitionUntil = nowMs + 3500;
+    var pulseMs = ((state.timings && state.timings.nativeSwitchPulse) || 1) * 1000;
+    state.nativeTransitionUntil = nowMs + pulseMs + 500;
 
     try {
       apiRequest('POST', '/api/station/device-functions', {
@@ -1425,8 +1454,12 @@
       }, function (status, data) {
         var isOk = (status === 200 && data && (data.success || data.screenSwitched));
         if (isOk) {
+          if (data.walkupSetupTimeoutSecs) state.timings.walkupSetupTimeout = data.walkupSetupTimeoutSecs;
+          if (data.postJobLockDelaySecs) state.timings.postJobLockDelay = data.postJobLockDelaySecs;
+          if (data.nativeSwitchPulseSecs) state.timings.nativeSwitchPulse = data.nativeSwitchPulseSecs;
           var doneMs = Date.now ? Date.now() : new Date().getTime();
-          state.nativeTransitionUntil = doneMs + 2500;
+          var effPulseMs = ((state.timings && state.timings.nativeSwitchPulse) || 1) * 1000;
+          state.nativeTransitionUntil = doneMs + effPulseMs + 500;
           triggerToshibaNativeHook(mode);
         } else {
           state.nativeTransitionUntil = 0;
@@ -1548,6 +1581,12 @@
         if (typeof window.external.changeScreen === 'function') { window.external.changeScreen(screenName); return; }
       }
     } catch (err) {}
+
+    // 3. Fallback: close EWB browser window so Toshiba drops immediately to DefaultScreen
+    setTimeout(function () {
+      try { window.open('', '_self', ''); window.close(); } catch (e) {}
+      try { window.close(); } catch (e) {}
+    }, 150);
   }
 
   window.triggerNativeCopyDirect = function (mode) {
@@ -2075,7 +2114,7 @@
   /* ------------------------------------------------------------------ */
   function startInactivityTimer() {
     stopInactivityTimer();
-    state.inactivitySeconds = 30;
+    state.inactivitySeconds = (state.timings && state.timings.menuTimeout) || 30;
     updateTimerText();
 
     state.timerInterval = setInterval(function () {
@@ -2086,19 +2125,19 @@
         if (state.isNativeOperationActive) {
           var stationCode = (state.station && state.station.printerCode) ? state.station.printerCode : null;
           var stationIp = (state.station && state.station.ipAddress) ? state.station.ipAddress : null;
-          state.inactivitySeconds = 15;
+          state.inactivitySeconds = (state.timings && state.timings.postJobLockDelay) || 15;
           updateTimerText();
           apiRequest('POST', '/api/station/heartbeat', {
             printerCode: stationCode,
             printerIp: stationIp,
             checkBusy: 'true'
           }, function (status, data) {
-            if (status === 200 && data && data.printerBusy) {
-              state.inactivitySeconds = 30;
-              updateTimerText();
-            } else if (status === 200 && data && data.authenticated === false) {
+            if (status === 200 && data && data.authenticated === false) {
               stopInactivityTimer();
               window.emergencyLockAndLogout('HEARTBEAT_EXPIRED');
+            } else if (status === 200 && data && (data.printerBusy || (typeof data.remainingSeconds === 'number' && data.remainingSeconds > 0))) {
+              state.inactivitySeconds = data.remainingSeconds || (state.timings && state.timings.postJobLockDelay) || 15;
+              updateTimerText();
             } else if (state.isNativeOperationActive) {
               stopInactivityTimer();
               showAlert('Session timed out due to inactivity. Device locked.', 'error');
@@ -2123,7 +2162,10 @@
 
   function resetInactivityTimer() {
     if (state.currentUser) {
-      state.inactivitySeconds = state.isNativeOperationActive ? 5 : 30;
+      state.hasPendingUserTouch = true;
+      state.inactivitySeconds = state.isNativeOperationActive
+        ? ((state.timings && state.timings.walkupSetupTimeout) || 45)
+        : ((state.timings && state.timings.menuTimeout) || 30);
       updateTimerText();
     }
   }

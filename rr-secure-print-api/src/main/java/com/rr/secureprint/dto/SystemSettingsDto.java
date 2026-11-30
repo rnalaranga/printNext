@@ -11,6 +11,9 @@ public class SystemSettingsDto {
     private String logoFilename;
     private String primaryColor;
     private Integer inactivityTimeoutSecs;
+    private Integer walkupSetupTimeoutSecs;
+    private Integer postJobLockDelaySecs;
+    private Integer nativeSwitchPulseSecs;
     private Integer jobExpiryMinutes;
     private String supportContact;
     private Instant updatedAt;
@@ -64,6 +67,15 @@ public class SystemSettingsDto {
 
     public Integer getInactivityTimeoutSecs() { return inactivityTimeoutSecs; }
     public void setInactivityTimeoutSecs(Integer inactivityTimeoutSecs) { this.inactivityTimeoutSecs = inactivityTimeoutSecs; }
+
+    public Integer getWalkupSetupTimeoutSecs() { return walkupSetupTimeoutSecs; }
+    public void setWalkupSetupTimeoutSecs(Integer walkupSetupTimeoutSecs) { this.walkupSetupTimeoutSecs = walkupSetupTimeoutSecs; }
+
+    public Integer getPostJobLockDelaySecs() { return postJobLockDelaySecs; }
+    public void setPostJobLockDelaySecs(Integer postJobLockDelaySecs) { this.postJobLockDelaySecs = postJobLockDelaySecs; }
+
+    public Integer getNativeSwitchPulseSecs() { return nativeSwitchPulseSecs; }
+    public void setNativeSwitchPulseSecs(Integer nativeSwitchPulseSecs) { this.nativeSwitchPulseSecs = nativeSwitchPulseSecs; }
 
     public Integer getJobExpiryMinutes() { return jobExpiryMinutes; }
     public void setJobExpiryMinutes(Integer jobExpiryMinutes) { this.jobExpiryMinutes = jobExpiryMinutes; }

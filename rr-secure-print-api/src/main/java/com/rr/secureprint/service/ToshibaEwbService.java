@@ -46,6 +46,12 @@ public class ToshibaEwbService {
     private final java.util.Set<String> scanOptimizedPrinters = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private final java.util.Set<String> pendingLockPrinters = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private SystemSettingsService systemSettingsService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private ToshibaVncService toshibaVncService;
+
     public boolean hasPendingLock(String printerIp) {
         if (printerIp == null) return false;
         return pendingLockPrinters.contains(printerIp.trim());
@@ -72,6 +78,60 @@ public class ToshibaEwbService {
     }
 
     /**
+     * Cancels all stuck, held, or errored active jobs in the Toshiba MFP's native Job Status queues
+     * (Queues/Print, Queues/Scan, Queues/Fax) via CWS CancelAllJob.
+     */
+    public boolean cancelAllQueuedJobs(String printerIp, String adminUsername, String adminPassword) {
+        String cleanIp = printerIp != null ? printerIp.trim() : "";
+        String username = (adminUsername != null && !adminUsername.isBlank()) ? adminUsername.trim() : "admin";
+        String password = (adminPassword != null && !adminPassword.isBlank()) ? adminPassword.trim() : "123456";
+
+        if (cleanIp.isEmpty() || !isPrinterPort80Reachable(cleanIp, 900)) return false;
+
+        Object lock = printerLocks.computeIfAbsent(cleanIp, k -> new Object());
+        synchronized (lock) {
+            boolean anyOk = false;
+            String[] queues = { "Queues/Print", "Queues/Scan", "Queues/Fax" };
+            for (String queueNode : queues) {
+                for (int attempt = 0; attempt < 2; attempt++) {
+                    try {
+                        TopAccessSession session = getOrCreateSession(cleanIp, username, password);
+                        String cancelXml = "<DeviceInformationModel>" +
+                                "<Command><CancelAllJob><commandNode>" + queueNode + "</commandNode></CancelAllJob></Command>" +
+                                "</DeviceInformationModel>";
+
+                        HttpRequest req = HttpRequest.newBuilder()
+                                .uri(URI.create("http://" + cleanIp + "/contentwebserver"))
+                                .timeout(TIMEOUT)
+                                .header("Content-Type", "text/xml; charset=UTF-8")
+                                .header("csrfpId", session.sessionCookie() != null ? session.sessionCookie() : "")
+                                .POST(HttpRequest.BodyPublishers.ofString(cancelXml))
+                                .build();
+
+                        HttpResponse<String> resp = session.client().send(req, HttpResponse.BodyHandlers.ofString());
+                        String body = resp.body() != null ? resp.body() : "";
+                        if (body.contains("STATUS_AL_CWS_UNAUTHORIZED")) {
+                            sessionCache.remove(cleanIp);
+                            continue;
+                        }
+                        if (resp.statusCode() == 200 && (body.contains("STATUS_OK") || body.contains("Normal"))) {
+                            anyOk = true;
+                        }
+                        break;
+                    } catch (Exception ex) {
+                        sessionCache.remove(cleanIp);
+                        log.debug("[TOSHIBA CWS] cancelAllQueuedJobs ({}) on {} failed: {}", queueNode, cleanIp, ex.getMessage());
+                    }
+                }
+            }
+            if (anyOk) {
+                log.info("[TOSHIBA CWS] Cancelled all queued/stuck jobs on {}", cleanIp);
+            }
+            return anyOk;
+        }
+    }
+
+    /**
      * Fast (~80ms) check of Toshiba Panel EnergySave / Sleep button state via CWS.
      * Returns true if the physical MFP is currently in Energy Saver / Super Sleep mode.
      */
@@ -89,27 +149,32 @@ public class ToshibaEwbService {
 
         Object lock = printerLocks.computeIfAbsent(cleanIp, k -> new Object());
         synchronized (lock) {
-            try {
-                TopAccessSession session = getOrCreateSession(cleanIp, username, password);
-                String qPanel = "<DeviceInformationModel><GetValue><Panel><EnergySave/><EnergySaver/></Panel></GetValue></DeviceInformationModel>";
-                HttpRequest req = HttpRequest.newBuilder()
-                        .uri(URI.create("http://" + cleanIp + "/contentwebserver"))
-                        .timeout(Duration.ofSeconds(2))
-                        .header("Content-Type", "text/xml; charset=UTF-8")
-                        .header("csrfpId", session.sessionCookie() != null ? session.sessionCookie() : "")
-                        .POST(HttpRequest.BodyPublishers.ofString(qPanel))
-                        .build();
-                HttpResponse<String> resp = session.client().send(req, HttpResponse.BodyHandlers.ofString());
-                String body = resp.body() != null ? resp.body() : "";
-                if (body.contains("STATUS_AL_CWS_UNAUTHORIZED")) {
+            for (int attempt = 0; attempt < 2; attempt++) {
+                try {
+                    TopAccessSession session = getOrCreateSession(cleanIp, username, password);
+                    String qPanel = "<DeviceInformationModel><GetValue><Panel><EnergySave/><EnergySaver/></Panel></GetValue></DeviceInformationModel>";
+                    HttpRequest req = HttpRequest.newBuilder()
+                            .uri(URI.create("http://" + cleanIp + "/contentwebserver"))
+                            .timeout(Duration.ofSeconds(2))
+                            .header("Content-Type", "text/xml; charset=UTF-8")
+                            .header("csrfpId", session.sessionCookie() != null ? session.sessionCookie() : "")
+                            .POST(HttpRequest.BodyPublishers.ofString(qPanel))
+                            .build();
+                    HttpResponse<String> resp = session.client().send(req, HttpResponse.BodyHandlers.ofString());
+                    String body = resp.body() != null ? resp.body() : "";
+                    if (body.contains("STATUS_AL_CWS_UNAUTHORIZED")) {
+                        sessionCache.remove(cleanIp);
+                        continue;
+                    }
+                    String lower = body.toLowerCase();
+                    return lower.contains("<keypressed>true</keypressed>")
+                            || lower.contains("<sleephook>on</sleephook>")
+                            || lower.contains("<energysave>on</energysave>");
+                } catch (Exception ex) {
                     sessionCache.remove(cleanIp);
-                    return false;
                 }
-                String lower = body.toLowerCase();
-                return lower.contains("<keypressed>true</keypressed>") || lower.contains("<sleephook>on</sleephook>");
-            } catch (Exception ex) {
-                return false;
             }
+            return false;
         }
     }
 
@@ -228,6 +293,7 @@ public class ToshibaEwbService {
 
             // Commit Controller with DefaultScreen = EWB (so machine boots directly to EWB, NOT native Home screen)
             // Note: MDS Authentication is kept false because true requires a proprietary Toshiba MDS directory server daemon
+            int autoClearSecs = (systemSettingsService != null) ? systemSettingsService.getWalkupSetupTimeoutSecs() : 45;
             String setUiXml = "<DeviceInformationModel>" +
                     "<Command>" +
                     "<Set>" +
@@ -238,7 +304,7 @@ public class ToshibaEwbService {
                     "<UI>" +
                     "<DefaultScreen>EWB</DefaultScreen>" +
                     "</UI>" +
-                    "<autoClear>15</autoClear>" +
+                    "<autoClear>" + autoClearSecs + "</autoClear>" +
                     "<Functions>" +
                     "<MDS>" +
                     "<Authentication>false</Authentication>" +
@@ -426,6 +492,7 @@ public class ToshibaEwbService {
         }
     }
 
+
     /**
      * Reads current EWB settings by authenticating with TopAccess.
      */
@@ -473,6 +540,7 @@ public class ToshibaEwbService {
             return false;
         }
     }
+
 
     /**
      * Dynamically locks or unlocks native walk-up copying on the Toshiba MFP via CWS.
@@ -613,6 +681,7 @@ public class ToshibaEwbService {
         }
     }
 
+
     /**
      * High-speed unlock and DefaultScreen switch with EWB AutoClearTimer pulse.
      * 1. Reuses pre-unlocked state from login (force=false -> 0ms if already unlocked on login!).
@@ -621,22 +690,86 @@ public class ToshibaEwbService {
      *    target screen in ~1 second instead of waiting 15 seconds.
      */
     public boolean unlockCopyAndSetDefaultScreen(String printerIp, String adminUsername, String adminPassword, String targetScreen) {
+        int pulseSecs = (systemSettingsService != null) ? systemSettingsService.getNativeSwitchPulseSecs() : 1;
+        return unlockCopyAndSetDefaultScreen(printerIp, adminUsername, adminPassword, targetScreen, pulseSecs, false);
+    }
+
+    public boolean unlockCopyAndSetDefaultScreen(String printerIp, String adminUsername, String adminPassword, String targetScreen, int pulseSeconds) {
+        return unlockCopyAndSetDefaultScreen(printerIp, adminUsername, adminPassword, targetScreen, pulseSeconds, false);
+    }
+
+    public boolean unlockCopyAndSetDefaultScreen(String printerIp, String adminUsername, String adminPassword, String targetScreen, int pulseSeconds, boolean useVncInstantSwitch) {
         String cleanIp = printerIp != null ? printerIp.trim() : "";
         String username = (adminUsername != null && !adminUsername.isBlank()) ? adminUsername.trim() : "admin";
         String password = (adminPassword != null && !adminPassword.isBlank()) ? adminPassword.trim() : "123456";
         String screen = (targetScreen != null && !targetScreen.isBlank()) ? targetScreen.trim() : "Copy";
+        int effectivePulse = Math.max(1, Math.min(10, pulseSeconds));
 
         if (cleanIp.isEmpty()) return false;
 
         Object lock = printerLocks.computeIfAbsent(cleanIp, k -> new Object());
         synchronized (lock) {
             boolean unlocked = setCopyRestriction(cleanIp, username, password, false, false);
-            boolean screenSet = setDefaultScreen(cleanIp, username, password, screen, true);
             if (!"EWB".equalsIgnoreCase(screen)) {
-                setEwbAutoClearTimer(cleanIp, username, password, 1, true);
+                // CRITICAL: Must set EWBSettings/AutoClearTimer to 1s BEFORE Controller Set DefaultScreen!
+                setEwbAutoClearTimer(cleanIp, username, password, effectivePulse, false);
             }
-            log.info("[TOSHIBA CWS] Fast Unlock & DefaultScreen={} (AutoClear=1s) on {} -> unlocked={}, screenSet={}", screen, cleanIp, unlocked, screenSet);
+            // Use force=false so if DefaultScreen was already pre-set, we return in 0ms without resetting Toshiba's timer!
+            boolean screenSet = setDefaultScreen(cleanIp, username, password, screen, false);
+
+            boolean vncJumped = false;
+            if (unlocked && useVncInstantSwitch && toshibaVncService != null && !"EWB".equalsIgnoreCase(screen)) {
+                if (!toshibaVncService.isVncPortOpen(cleanIp, 400)) {
+                    enableVncServer(cleanIp, username, password);
+                }
+                vncJumped = toshibaVncService.openNativeScreenViaVnc(cleanIp, screen);
+            }
+
+            log.info("[TOSHIBA CWS] Fast Unlock & DefaultScreen={} (AutoClear={}s, vncInstant={}) on {} -> unlocked={}, screenSet={}",
+                    screen, effectivePulse, vncJumped, cleanIp, unlocked, screenSet);
             return unlocked;
+        }
+    }
+
+    /**
+     * Enables the Toshiba built-in VNC server (Port 5900) via TopAccess CWS without rebooting.
+     */
+    public boolean enableVncServer(String printerIp, String adminUsername, String adminPassword) {
+        String cleanIp = printerIp != null ? printerIp.trim() : "";
+        String username = (adminUsername != null && !adminUsername.isBlank()) ? adminUsername.trim() : "admin";
+        String password = (adminPassword != null && !adminPassword.isBlank()) ? adminPassword.trim() : "123456";
+        if (cleanIp.isEmpty() || !isPrinterPort80Reachable(cleanIp, 900)) return false;
+
+        Object lock = printerLocks.computeIfAbsent(cleanIp, k -> new Object());
+        synchronized (lock) {
+            for (int attempt = 0; attempt < 2; attempt++) {
+                try {
+                    TopAccessSession session = getOrCreateSession(cleanIp, username, password);
+                    String vncXml = "<DeviceInformationModel><Command><Set><commandNode>Controller</commandNode><SetValue><Controller><Settings><UI><VNC>" +
+                            "<Enable>true</Enable><OldPassword>d9kvgn</OldPassword><Password>d9kvgn</Password>" +
+                            "</VNC></UI></Settings></Controller></SetValue></Set></Command></DeviceInformationModel>";
+                    HttpRequest req = HttpRequest.newBuilder()
+                            .uri(URI.create("http://" + cleanIp + "/contentwebserver"))
+                            .timeout(TIMEOUT)
+                            .header("Content-Type", "text/xml; charset=UTF-8")
+                            .header("csrfpId", session.sessionCookie() != null ? session.sessionCookie() : "")
+                            .header("Referer", "http://" + cleanIp + "/Administration/Setup/Network.html")
+                            .POST(HttpRequest.BodyPublishers.ofString(vncXml))
+                            .build();
+                    HttpResponse<String> resp = session.client().send(req, HttpResponse.BodyHandlers.ofString());
+                    String body = resp.body() != null ? resp.body() : "";
+                    if (body.contains("STATUS_AL_CWS_UNAUTHORIZED")) {
+                        sessionCache.remove(cleanIp);
+                        continue;
+                    }
+                    boolean ok = body.contains("Normal") || body.contains("STATUS_OK");
+                    log.info("[TOSHIBA CWS] enableVncServer on {} -> ok={}", cleanIp, ok);
+                    return ok;
+                } catch (Exception ex) {
+                    sessionCache.remove(cleanIp);
+                }
+            }
+            return false;
         }
     }
 
@@ -859,6 +992,7 @@ public class ToshibaEwbService {
         }
     }
 
+
     /**
      * Resets the Toshiba MFP to a clean, locked EWB kiosk state:
      * 1. DefaultScreen restored to "EWB" (kiosk terminal always boots & wakes into nexPrint).
@@ -966,6 +1100,7 @@ public class ToshibaEwbService {
         }
     }
 
+
     public boolean clearLdapSearchServer(String printerIp, String adminUsername, String adminPassword) {
         return optimizeToshibaScanPerformance(printerIp, adminUsername, adminPassword);
     }
@@ -1038,6 +1173,7 @@ public class ToshibaEwbService {
         }
     }
 
+
     public boolean setDefaultScreen(String printerIp, String adminUsername, String adminPassword, String screenName) {
         return setDefaultScreen(printerIp, adminUsername, adminPassword, screenName, false);
     }
@@ -1050,11 +1186,10 @@ public class ToshibaEwbService {
 
         if (cleanIp.isEmpty()) return false;
 
+        int pulseSecs = (systemSettingsService != null) ? systemSettingsService.getNativeSwitchPulseSecs() : 1;
         if ("EWB".equalsIgnoreCase(targetScreen)) {
-            Integer curTimer = currentEwbAutoClearByPrinter.get(cleanIp);
-            if (curTimer != null && curTimer.intValue() != 15) {
-                setEwbAutoClearTimer(cleanIp, username, password, 15, true);
-            }
+            // Ensure AutoClearTimer is 1s BEFORE Controller Set DefaultScreen=EWB so the panel exits native Copy/Scan back to EWB in ~1-2s
+            setEwbAutoClearTimer(cleanIp, username, password, pulseSecs, false);
         }
 
         if (!force) {
@@ -1113,6 +1248,10 @@ public class ToshibaEwbService {
                     if (ok) {
                         currentDefaultScreenByPrinter.put(cleanIp, targetScreen);
                         log.info("[TOSHIBA CWS] setDefaultScreen on {} to {} -> status={}, ok=true (cached={})", cleanIp, targetScreen, uiResp.statusCode(), attempt == 0);
+                        if ("EWB".equalsIgnoreCase(targetScreen)) {
+                            // Restore 15s EWB AutoClearTimer AFTER Controller Set DefaultScreen=EWB has been committed
+                            setEwbAutoClearTimer(cleanIp, username, password, 15, false);
+                        }
                         return true;
                     }
                     // Expired session on printer - clear cache and retry once
@@ -1127,6 +1266,7 @@ public class ToshibaEwbService {
             return false;
         }
     }
+
 
     private TopAccessSession loginToTopAccess(String printerIp, String username, String password) throws Exception {
         CookieManager cookieManager = new CookieManager();
@@ -1312,6 +1452,7 @@ public class ToshibaEwbService {
         }
     }
 
+
     private String extractClientIp(String sessionCookie) {
         if (sessionCookie == null || !sessionCookie.contains(".")) {
             return "127.0.0.1";
@@ -1416,6 +1557,7 @@ public class ToshibaEwbService {
         }
     }
 
+
     /**
      * Sets the default Scan-to-Email "FROM" address and sender name on Toshiba TopAccess.
      * Prevents the native Toshiba error: "FROM address is not registered".
@@ -1480,6 +1622,7 @@ public class ToshibaEwbService {
             return false;
         }
     }
+
 
     /**
      * Ensures ONLY the authenticated user is registered in the Toshiba MFP's internal Address Book.
@@ -1616,6 +1759,7 @@ public class ToshibaEwbService {
             return false;
         }
     }
+
 
     private String extractTag(Pattern pattern, String text, String defaultValue) {
         Matcher matcher = pattern.matcher(text);

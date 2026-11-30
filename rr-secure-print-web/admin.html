@@ -2365,8 +2365,8 @@
 
             <div class="form-row">
               <div class="form-group flex-1">
-                <label class="form-label" for="settingInactivityTimeout">Terminal Inactivity Timeout (Seconds) *</label>
-                <input type="number" id="settingInactivityTimeout" class="form-input" min="15" max="600" value="60" required>
+                <label class="form-label" for="settingInactivityTimeout">EWB Menu &amp; Print Queue Idle Timeout (Seconds) *</label>
+                <input type="number" id="settingInactivityTimeout" class="form-input" min="10" max="600" value="30" required>
                 <div class="form-hint">Touchscreen automatically locks and logs out after this idle period.</div>
               </div>
               <div class="form-group flex-1">
@@ -2379,9 +2379,9 @@
               <div class="form-group flex-1">
                 <label class="form-label" for="settingJobExpiryMinutes">Held Print Job Auto-Delete (Minutes) *</label>
                 <input type="number" id="settingJobExpiryMinutes" class="form-input" min="1" max="10080" value="60" required>
-                <div class="form-hint">Unreleased held print jobs are automatically purged after this duration to prevent paper waste (default: 60 minutes, max: 10,080 minutes).</div>
+                <div class="form-hint">Unreleased held print jobs are automatically purged after this duration to prevent paper waste (default: 60 minutes, max: 10,080 minutes).</div></div><div class="form-group flex-1"><label class="form-label" for="settingWalkupSetupTimeout">Native Screen Walk-Up Setup Timeout — Stage A (Seconds) *</label><input type="number" id="settingWalkupSetupTimeout" class="form-input" min="10" max="600" value="45" required><div class="form-hint">Time allowed on native Toshiba Copy/Scan/USB screen to place paper on glass, select settings, and press [START] (default: 45s).</div></div></div><div class="form-row"><div class="form-group flex-1"><label class="form-label" for="settingPostJobLockDelay">Post-Job Quick Auto-Lock Delay — Stage B (Seconds) *</label><input type="number" id="settingPostJobLockDelay" class="form-input" min="5" max="300" value="15" required><div class="form-hint">Grace period after a physical Copy/Scan/USB job finishes to start the next page before auto-locking the MFP (default: 15s).</div></div><div class="form-group flex-1"><label class="form-label" for="settingNativeSwitchPulse">Native Screen Auto-Switch Pulse (Seconds) *</label><input type="number" id="settingNativeSwitchPulse" class="form-input" min="1" max="10" value="1" required><div class="form-hint">Toshiba EWB AutoClearTimer pulse speed when transitioning from nexPrint menu to native Copy/Scan screen (default: 1s).</div>
               </div>
-              <div class="form-group flex-1"></div>
+              <!-- Two-Stage Native Screen Timings configured above -->
             </div>
 
             <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--border);">
