@@ -210,12 +210,16 @@ public class CopyTrackingService {
         activeTerminalUsers.put(cleanIp, session);
         addToHistory(cleanIp, session);
 
-        // Establish/warm-up background CWS HTTP session without touching the physical display
+        // Pre-warm CWS session AND pre-unlock Copy/Scan restriction in background immediately on Login!
+        // Because AuthSettings unlock takes ~3.4s on Toshiba CWS, executing it asynchronously while the
+        // user is viewing the 4-tile App Menu means tapping "Photocopy" has 0ms unlock wait!
         printerRepository.findByIpAddress(cleanIp).ifPresent(p -> {
             if (!"TOSHIBA_OLD".equalsIgnoreCase(p.getDeviceGeneration())) {
                 CompletableFuture.runAsync(() -> {
                     try {
-                        toshibaEwbService.warmUpSession(p.getIpAddress(), p.getAdminUsername(), p.getAdminPassword());
+                        boolean preUnlocked = toshibaEwbService.setCopyRestriction(
+                                p.getIpAddress(), p.getAdminUsername(), p.getAdminPassword(), false, false);
+                        LOGGER.info("[PRE-UNLOCK ON LOGIN] Pre-unlocked device functions for '" + cleanUser + "' on " + p.getIpAddress() + ": " + preUnlocked);
                     } catch (Exception ignored) {}
                 });
             }
@@ -308,9 +312,8 @@ public class CopyTrackingService {
                             LOGGER.info("[TERMINAL LOGOUT] New session active on " + cleanIp + "; aborting CWS copy lock.");
                             return;
                         }
-                        // Force CWS commit if walk-up mode unlocked the device or if lock state is unknown/pending
-                        boolean forceLock = wasWalkUp || toshibaEwbService.hasPendingLock(cleanIp);
-                        toshibaEwbService.setCopyRestriction(p.getIpAddress(), p.getAdminUsername(), p.getAdminPassword(), true, forceLock);
+                        // Always force CWS lock on logout/sleep/timeout so pre-unlocked or walk-up sessions are 100% locked
+                        toshibaEwbService.setCopyRestriction(p.getIpAddress(), p.getAdminUsername(), p.getAdminPassword(), true, true);
                         LOGGER.info("[TERMINAL LOGOUT] Copier physical copy restriction locked & DefaultScreen=EWB on " + cleanIp);
                         if (active != null && !hasActiveSession(cleanIp)) {
                             // Poll sequentially AFTER lock is secured so TopAccess never collides
@@ -650,6 +653,26 @@ public class CopyTrackingService {
      */
     @Scheduled(fixedDelay = 2000, initialDelay = 3000)
     public void autoLockInactiveOrSleepingTerminals() {
+        // 1. Fast Wake-Up Lock Recovery (parallel non-blocking check so active session watchdog never waits)
+        Set<String> pendingIps = toshibaEwbService.getPendingLockPrinters();
+        if (!pendingIps.isEmpty()) {
+            pendingIps.parallelStream().forEach(pendingIp -> {
+                if (!activeTerminalUsers.containsKey(pendingIp) && toshibaEwbService.isPrinterPort80Reachable(pendingIp, 350)) {
+                    printerRepository.findByIpAddress(pendingIp).ifPresent(p -> {
+                        if (!"TOSHIBA_OLD".equalsIgnoreCase(p.getDeviceGeneration())) {
+                            CompletableFuture.runAsync(() -> {
+                                toshibaEwbService.setDefaultScreen(p.getIpAddress(), p.getAdminUsername(), p.getAdminPassword(), "EWB", true);
+                                boolean locked = toshibaEwbService.setCopyRestriction(p.getIpAddress(), p.getAdminUsername(), p.getAdminPassword(), true, true);
+                                if (locked) {
+                                    LOGGER.info("[FAST WAKE-UP LOCK] Printer " + p.getPrinterCode() + " (" + p.getIpAddress() + ") woke up from Super Sleep; locked & DefaultScreen=EWB enforced immediately.");
+                                }
+                            });
+                        }
+                    });
+                }
+            });
+        }
+
         if (activeTerminalUsers.isEmpty()) return;
 
         Instant now = Instant.now();
@@ -683,16 +706,18 @@ public class CopyTrackingService {
                 boolean shouldLock = false;
                 String lockReason = "";
 
-                if (session.isWalkUp()) {
+                // Check physical SLEEP / Energy Saver button state across ALL active sessions (both EWB menu & walk-up Copy/Scan)
+                boolean inEnergySave = totalSessionSeconds >= 2 && printerOpt.isPresent()
+                        && !"TOSHIBA_OLD".equalsIgnoreCase(printerOpt.get().getDeviceGeneration())
+                        && toshibaEwbService.isPrinterInEnergySave(ip, printerOpt.get().getAdminUsername(), printerOpt.get().getAdminPassword());
+
+                if (inEnergySave) {
+                    shouldLock = true;
+                    lockReason = "Physical SLEEP / Energy Saver button detected";
+                } else if (session.isWalkUp()) {
                     Instant lastActivity = lastWalkUpActivityByIp.getOrDefault(ip, session.loginTime());
                     long idleWalkUpSeconds = Duration.between(lastActivity, now).getSeconds();
-                    boolean inEnergySave = totalSessionSeconds >= 3 && printerOpt.isPresent()
-                            && !"TOSHIBA_OLD".equalsIgnoreCase(printerOpt.get().getDeviceGeneration())
-                            && toshibaEwbService.isPrinterInEnergySave(ip, printerOpt.get().getAdminUsername(), printerOpt.get().getAdminPassword());
-                    if (inEnergySave) {
-                        shouldLock = true;
-                        lockReason = "Physical SLEEP / Energy Saver detected";
-                    } else if (postJobTimeout || idleWalkUpSeconds > 16) {
+                    if (postJobTimeout || idleWalkUpSeconds > 16) {
                         if (isPrinterHardwareBusy(ip)) {
                             extendWalkUpActivity(ip);
                             LOGGER.info("[AUTO-LOCK WATCHDOG] Printer " + ip + " is actively PRINTING/COPYING via SNMP. Extending walk-up session.");

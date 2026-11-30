@@ -265,10 +265,10 @@ public class StationController {
                             final String ip = p.getIpAddress();
                             final String admUser = p.getAdminUsername();
                             final String admPass = p.getAdminPassword();
-                            CompletableFuture.delayedExecutor(18, java.util.concurrent.TimeUnit.SECONDS).execute(() -> {
+                            CompletableFuture.delayedExecutor(3, java.util.concurrent.TimeUnit.SECONDS).execute(() -> {
                                 try {
                                     boolean restored = toshibaEwbService.setDefaultScreen(ip, admUser, admPass, "EWB");
-                                    log.info("[STATION CONTROLLER] Pre-restored DefaultScreen=EWB on {} after 18s walk-up transition: {}", ip, restored);
+                                    log.info("[STATION CONTROLLER] Pre-restored DefaultScreen=EWB (& AutoClear=15s) on {} after 3s walk-up transition: {}", ip, restored);
                                 } catch (Exception ex) {
                                     log.debug("[STATION CONTROLLER] Pre-restore DefaultScreen=EWB error on {}: {}", ip, ex.getMessage());
                                 }
@@ -639,9 +639,17 @@ public class StationController {
         }
         if (printerOpt.isPresent()) {
             PrinterEntity p = printerOpt.get();
-            copyTrackingService.updateSessionHeartbeat(p.getIpAddress());
-            String activeUser = copyTrackingService.getActiveTerminalUser(p.getIpAddress());
-            boolean hasActiveSession = (activeUser != null);
+            boolean hasActiveSession = copyTrackingService.hasActiveSession(p.getIpAddress());
+            if (hasActiveSession) {
+                copyTrackingService.updateSessionHeartbeat(p.getIpAddress());
+            } else {
+                try {
+                    HttpSession existing = request.getSession(false);
+                    if (existing != null) {
+                        existing.invalidate();
+                    }
+                } catch (Exception ignored) {}
+            }
             boolean checkBusy = body != null && "true".equalsIgnoreCase(body.get("checkBusy"));
             boolean printerBusy = hasActiveSession && checkBusy && copyTrackingService.isPrinterHardwareBusy(p.getIpAddress());
             if (printerBusy) {

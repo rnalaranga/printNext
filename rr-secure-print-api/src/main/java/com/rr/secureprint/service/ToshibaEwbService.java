@@ -41,6 +41,7 @@ public class ToshibaEwbService {
     private final Map<String, Object> printerLocks = new java.util.concurrent.ConcurrentHashMap<>();
     private final Map<String, Boolean> currentCopyRestrictionByPrinter = new java.util.concurrent.ConcurrentHashMap<>();
     private final Map<String, String> currentDefaultScreenByPrinter = new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<String, Integer> currentEwbAutoClearByPrinter = new java.util.concurrent.ConcurrentHashMap<>();
     private final Map<String, String> currentScanFromByPrinter = new java.util.concurrent.ConcurrentHashMap<>();
     private final java.util.Set<String> scanOptimizedPrinters = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private final java.util.Set<String> pendingLockPrinters = java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -50,15 +51,41 @@ public class ToshibaEwbService {
         return pendingLockPrinters.contains(printerIp.trim());
     }
 
+    public java.util.Set<String> getPendingLockPrinters() {
+        return new java.util.HashSet<>(pendingLockPrinters);
+    }
+
+    /**
+     * Fast TCP Port 80 probe to check if the Toshiba MFP web server is awake.
+     * Prevents 12s HTTP timeouts when a printer enters Super Sleep or is powered off.
+     */
+    public boolean isPrinterPort80Reachable(String printerIp, int timeoutMs) {
+        if (printerIp == null || printerIp.isBlank()) return false;
+        String cleanIp = printerIp.trim();
+        if ("127.0.0.1".equals(cleanIp) || "0:0:0:0:0:0:0:1".equals(cleanIp)) return false;
+        try (java.net.Socket socket = new java.net.Socket()) {
+            socket.connect(new java.net.InetSocketAddress(cleanIp, 80), timeoutMs);
+            return true;
+        } catch (Exception ex) {
+            return false;
+        }
+    }
+
     /**
      * Fast (~80ms) check of Toshiba Panel EnergySave / Sleep button state via CWS.
-     * Returns true if the physical MFP is currently in Energy Saver / Sleep mode.
+     * Returns true if the physical MFP is currently in Energy Saver / Super Sleep mode.
      */
     public boolean isPrinterInEnergySave(String printerIp, String adminUsername, String adminPassword) {
         String cleanIp = printerIp != null ? printerIp.trim() : "";
         if (cleanIp.isEmpty()) return false;
         String username = (adminUsername != null && !adminUsername.isBlank()) ? adminUsername.trim() : "admin";
         String password = (adminPassword != null && !adminPassword.isBlank()) ? adminPassword.trim() : "123456";
+
+        // If Port 80 went offline during an active session, the user pressed [SLEEP] and the MFP entered Super Sleep!
+        if (!isPrinterPort80Reachable(cleanIp, 900)) {
+            log.info("[TOSHIBA CWS] Printer {} Port 80 unreachable during active session -> Super Sleep detected!", cleanIp);
+            return true;
+        }
 
         Object lock = printerLocks.computeIfAbsent(cleanIp, k -> new Object());
         synchronized (lock) {
@@ -67,7 +94,7 @@ public class ToshibaEwbService {
                 String qPanel = "<DeviceInformationModel><GetValue><Panel><EnergySave/><EnergySaver/></Panel></GetValue></DeviceInformationModel>";
                 HttpRequest req = HttpRequest.newBuilder()
                         .uri(URI.create("http://" + cleanIp + "/contentwebserver"))
-                        .timeout(Duration.ofSeconds(3))
+                        .timeout(Duration.ofSeconds(2))
                         .header("Content-Type", "text/xml; charset=UTF-8")
                         .header("csrfpId", session.sessionCookie() != null ? session.sessionCookie() : "")
                         .POST(HttpRequest.BodyPublishers.ofString(qPanel))
@@ -462,6 +489,7 @@ public class ToshibaEwbService {
             String cleanIp = printerIp.trim();
             currentCopyRestrictionByPrinter.remove(cleanIp);
             currentDefaultScreenByPrinter.remove(cleanIp);
+            currentEwbAutoClearByPrinter.remove(cleanIp);
             currentScanFromByPrinter.remove(cleanIp);
             pendingLockPrinters.remove(cleanIp);
             sessionCache.remove(cleanIp);
@@ -498,6 +526,14 @@ public class ToshibaEwbService {
                     log.info("[TOSHIBA CWS] setCopyRestriction on {} -> restricted={} already reached desired state while waiting on lock.", cleanIp, restricted);
                     return true;
                 }
+            }
+
+            if (!isPrinterPort80Reachable(cleanIp, 1200)) {
+                if (restricted) {
+                    pendingLockPrinters.add(cleanIp);
+                    log.info("[TOSHIBA CWS] Printer {} is in Super Sleep / unreachable; queued pending lock for instant enforcement on wake-up.", cleanIp);
+                }
+                return false;
             }
 
             for (int attempt = 0; attempt < 2; attempt++) {
@@ -578,9 +614,11 @@ public class ToshibaEwbService {
     }
 
     /**
-     * High-speed combined unlock and DefaultScreen switch executed in a SINGLE CWS HTTP request (~2.5s).
-     * Unlocks AuthenticatedTarget/copy and sets Controller UI DefaultScreen in one transaction,
-     * eliminating sequential round-trip latency.
+     * High-speed unlock and DefaultScreen switch with EWB AutoClearTimer pulse.
+     * 1. Reuses pre-unlocked state from login (force=false -> 0ms if already unlocked on login!).
+     * 2. Switches Controller UI DefaultScreen to target (Copy / Scan / Print / Home).
+     * 3. Pulses EWB AutoClearTimer to 1 second (~150ms) so the EWB browser auto-exits to the native
+     *    target screen in ~1 second instead of waiting 15 seconds.
      */
     public boolean unlockCopyAndSetDefaultScreen(String printerIp, String adminUsername, String adminPassword, String targetScreen) {
         String cleanIp = printerIp != null ? printerIp.trim() : "";
@@ -592,9 +630,12 @@ public class ToshibaEwbService {
 
         Object lock = printerLocks.computeIfAbsent(cleanIp, k -> new Object());
         synchronized (lock) {
-            boolean unlocked = setCopyRestriction(cleanIp, username, password, false, true);
+            boolean unlocked = setCopyRestriction(cleanIp, username, password, false, false);
             boolean screenSet = setDefaultScreen(cleanIp, username, password, screen, true);
-            log.info("[TOSHIBA CWS] Unlock & DefaultScreen={} on {} -> unlocked={}, screenSet={}", screen, cleanIp, unlocked, screenSet);
+            if (!"EWB".equalsIgnoreCase(screen)) {
+                setEwbAutoClearTimer(cleanIp, username, password, 1, true);
+            }
+            log.info("[TOSHIBA CWS] Fast Unlock & DefaultScreen={} (AutoClear=1s) on {} -> unlocked={}, screenSet={}", screen, cleanIp, unlocked, screenSet);
             return unlocked;
         }
     }
@@ -688,7 +729,7 @@ public class ToshibaEwbService {
         String username = (adminUsername != null && !adminUsername.isBlank()) ? adminUsername.trim() : "admin";
         String password = (adminPassword != null && !adminPassword.isBlank()) ? adminPassword.trim() : "123456";
 
-        if (cleanIp.isEmpty()) return null;
+        if (cleanIp.isEmpty() || !isPrinterPort80Reachable(cleanIp, 900)) return null;
 
         Object lock = printerLocks.computeIfAbsent(cleanIp, k -> new Object());
         synchronized (lock) {
@@ -765,7 +806,7 @@ public class ToshibaEwbService {
         String username = (adminUsername != null && !adminUsername.isBlank()) ? adminUsername.trim() : "admin";
         String password = (adminPassword != null && !adminPassword.isBlank()) ? adminPassword.trim() : "123456";
 
-        if (cleanIp.isEmpty()) return false;
+        if (cleanIp.isEmpty() || !isPrinterPort80Reachable(cleanIp, 900)) return false;
 
         Object lock = printerLocks.computeIfAbsent(cleanIp, k -> new Object());
         synchronized (lock) {
@@ -935,6 +976,68 @@ public class ToshibaEwbService {
         }
     }
 
+    public boolean setEwbAutoClearTimer(String printerIp, String adminUsername, String adminPassword, int seconds) {
+        return setEwbAutoClearTimer(printerIp, adminUsername, adminPassword, seconds, false);
+    }
+
+    public boolean setEwbAutoClearTimer(String printerIp, String adminUsername, String adminPassword, int seconds, boolean force) {
+        String cleanIp = printerIp != null ? printerIp.trim() : "";
+        String username = (adminUsername != null && !adminUsername.isBlank()) ? adminUsername.trim() : "admin";
+        String password = (adminPassword != null && !adminPassword.isBlank()) ? adminPassword.trim() : "123456";
+
+        if (cleanIp.isEmpty()) return false;
+
+        if (!force) {
+            Integer current = currentEwbAutoClearByPrinter.get(cleanIp);
+            if (current != null && current.intValue() == seconds) {
+                return true;
+            }
+        }
+
+        Object lock = printerLocks.computeIfAbsent(cleanIp, k -> new Object());
+        synchronized (lock) {
+            for (int attempt = 0; attempt < 2; attempt++) {
+                try {
+                    TopAccessSession session = getOrCreateSession(cleanIp, username, password);
+                    String xml = "<DeviceInformationModel>" +
+                            "<SetValue><EWBSettings><AutoClearTimer>" + seconds + "</AutoClearTimer></EWBSettings></SetValue>" +
+                            "<Command><SetEWBConfiguration><commandNode>EWBSettings</commandNode></SetEWBConfiguration></Command>" +
+                            "</DeviceInformationModel>";
+
+                    HttpRequest req = HttpRequest.newBuilder()
+                            .uri(URI.create("http://" + cleanIp + "/contentwebserver"))
+                            .timeout(TIMEOUT)
+                            .header("Content-Type", "text/xml; charset=UTF-8")
+                            .header("csrfpId", session.sessionCookie() != null ? session.sessionCookie() : "")
+                            .header("Referer", "http://" + cleanIp + "/Administration/Setup/Ewb.html")
+                            .POST(HttpRequest.BodyPublishers.ofString(xml))
+                            .build();
+
+                    HttpResponse<String> resp = session.client().send(req, HttpResponse.BodyHandlers.ofString());
+                    String body = resp.body() != null ? resp.body() : "";
+                    if (body.contains("STATUS_AL_CWS_UNAUTHORIZED")) {
+                        sessionCache.remove(cleanIp);
+                        continue;
+                    }
+                    boolean ok = resp.statusCode() >= 200 && resp.statusCode() < 400 &&
+                            (body.contains("Normal") || body.contains("STATUS_OK"));
+                    if (ok) {
+                        currentEwbAutoClearByPrinter.put(cleanIp, seconds);
+                        log.info("[TOSHIBA CWS] setEwbAutoClearTimer on {} to {}s -> ok=true", cleanIp, seconds);
+                        return true;
+                    }
+                    sessionCache.remove(cleanIp);
+                } catch (Exception ex) {
+                    sessionCache.remove(cleanIp);
+                    if (attempt == 1) {
+                        log.warn("[TOSHIBA CWS] setEwbAutoClearTimer on {} to {}s failed: {}", cleanIp, seconds, ex.getMessage());
+                    }
+                }
+            }
+            return false;
+        }
+    }
+
     public boolean setDefaultScreen(String printerIp, String adminUsername, String adminPassword, String screenName) {
         return setDefaultScreen(printerIp, adminUsername, adminPassword, screenName, false);
     }
@@ -947,6 +1050,13 @@ public class ToshibaEwbService {
 
         if (cleanIp.isEmpty()) return false;
 
+        if ("EWB".equalsIgnoreCase(targetScreen)) {
+            Integer curTimer = currentEwbAutoClearByPrinter.get(cleanIp);
+            if (curTimer != null && curTimer.intValue() != 15) {
+                setEwbAutoClearTimer(cleanIp, username, password, 15, true);
+            }
+        }
+
         if (!force) {
             String current = currentDefaultScreenByPrinter.get(cleanIp);
             if (targetScreen.equalsIgnoreCase(current)) {
@@ -957,6 +1067,12 @@ public class ToshibaEwbService {
 
         Object lock = printerLocks.computeIfAbsent(cleanIp, k -> new Object());
         synchronized (lock) {
+            if (!isPrinterPort80Reachable(cleanIp, 1200)) {
+                if ("EWB".equalsIgnoreCase(targetScreen)) {
+                    pendingLockPrinters.add(cleanIp);
+                }
+                return false;
+            }
             for (int attempt = 0; attempt < 2; attempt++) {
                 try {
                     TopAccessSession session = getOrCreateSession(cleanIp, username, password);

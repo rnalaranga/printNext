@@ -11,6 +11,10 @@ server:
 spring:
   application:
     name: rr-secure-print
+  task:
+    scheduling:
+      pool:
+        size: 4
   profiles:
     active: ${ACTIVE_PROFILE:dev}
   web:

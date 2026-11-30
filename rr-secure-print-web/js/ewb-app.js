@@ -309,10 +309,14 @@
       stopHeartbeat();
       return;
     }
+    var now = Date.now ? Date.now() : new Date().getTime();
+    if (state.nativeTransitionUntil && now < state.nativeTransitionUntil) {
+      return; // Pause XHR activity during the 1s EWB AutoClearTimer screen transition
+    }
     var stationCode = (state.station && state.station.printerCode) ? state.station.printerCode : null;
     var stationIp = (state.station && state.station.ipAddress) ? state.station.ipAddress : null;
     apiRequest('POST', '/api/station/heartbeat', { printerCode: stationCode, printerIp: stationIp }, function (status, data) {
-      if (status === 401 || (data && data.authenticated === false && state.currentUser)) {
+      if (status === 401 || (data && data.authenticated === false && (state.currentUser || state.isNativeOperationActive))) {
         window.emergencyLockAndLogout('HEARTBEAT_EXPIRED');
       }
     });
@@ -1408,6 +1412,8 @@
     var stationCode = (state.station && state.station.printerCode) ? state.station.printerCode : null;
     var stationIp = (state.station && state.station.ipAddress) ? state.station.ipAddress : null;
     var modeLabel = (mode === 'SCAN' ? 'Scanner' : (mode === 'USB' || mode === 'PRINT' ? 'USB Print' : (mode === 'HOME' ? 'Device Home' : 'Photocopier')));
+    var nowMs = Date.now ? Date.now() : new Date().getTime();
+    state.nativeTransitionUntil = nowMs + 3500;
 
     try {
       apiRequest('POST', '/api/station/device-functions', {
@@ -1419,13 +1425,18 @@
       }, function (status, data) {
         var isOk = (status === 200 && data && (data.success || data.screenSwitched));
         if (isOk) {
+          var doneMs = Date.now ? Date.now() : new Date().getTime();
+          state.nativeTransitionUntil = doneMs + 2500;
           triggerToshibaNativeHook(mode);
+        } else {
+          state.nativeTransitionUntil = 0;
         }
         if (typeof callback === 'function') {
           callback(isOk, data);
         }
       });
     } catch (e) {
+      state.nativeTransitionUntil = 0;
       if (typeof callback === 'function') {
         callback(false, { message: e.message });
       }
@@ -2118,6 +2129,10 @@
   }
 
   function updateTimerText() {
+    var now = Date.now ? Date.now() : new Date().getTime();
+    if (state.nativeTransitionUntil && now < state.nativeTransitionUntil) {
+      return; // Freeze DOM updates during 1s EWB AutoClearTimer screen switch
+    }
     if (timerCountdown) {
       timerCountdown.textContent = '(' + state.inactivitySeconds + 's)';
     }
