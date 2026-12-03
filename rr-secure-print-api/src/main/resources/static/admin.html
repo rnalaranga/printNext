@@ -1212,7 +1212,7 @@
           <p>Real-time hardware copy accounting captured from Toshiba e-BRIDGE Next MFPs via TopAccess XML.</p>
         </div>
         <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-          <input type="search" id="copyLogsSearch" class="form-input" style="width:200px; padding:6px 10px; font-size:12.5px;" placeholder="Filter copy logs..." oninput="window.filterAdminTable('copyJobsTableBody', this.value)">
+          <input type="search" id="copyLogsSearch" class="form-input" style="width:200px; padding:6px 10px; font-size:12.5px;" placeholder="Filter copy logs..." oninput="window.onCopyLogsQuickSearch(this.value)">
           <button type="button" class="btn btn-secondary" onclick="window.exportAdminTableCsv(this, 'photocopy-logs.csv')">Export Excel</button>
           <button type="button" class="btn btn-primary" onclick="pollFleetCopyJobs()" id="btnPollCopyFleetLogs">Poll MFPs Now</button>
           <div class="action-dropdown-wrap" style="position:relative;">
@@ -1234,11 +1234,43 @@
       <div class="card table-card">
         <div style="padding:16px 20px; border-bottom:1px solid #E2E8F0; display:flex; justify-content:space-between; align-items:center;">
           <div>
-            <strong style="font-size:14px; color:#0F172A;">Recent Photocopy Activity (Top 50 Jobs)</strong>
+            <strong style="font-size:14px; color:#0F172A;">Photocopy Activity Ledger</strong>
             <div style="font-size:12px; color:#64748B;">Monitors walk-up copies made directly on the glass/feeder and attributes them to the authenticated user.</div>
           </div>
           <div style="font-size:12px; color:#64748B;">
             Auto-polled every 60 seconds
+          </div>
+        </div>
+        <div style="padding:12px 20px; background:#F8FAFC; border-bottom:1px solid #E2E8F0; display:flex; flex-wrap:wrap; gap:10px; align-items:flex-end;">
+          <div style="flex:1; min-width:170px;">
+            <label style="display:block; font-size:11px; font-weight:600; color:#64748B; margin-bottom:4px;">User / IP / Job ID</label>
+            <input type="text" id="copyFilterQ" class="form-input" style="padding:6px 10px; font-size:12.5px;" placeholder="Search user, IP, job ID..." onkeydown="if(event.key==='Enter') window.applyCopyLogsFilters()">
+          </div>
+          <div style="min-width:180px;">
+            <label style="display:block; font-size:11px; font-weight:600; color:#64748B; margin-bottom:4px;">MFP Device</label>
+            <select id="copyFilterPrinter" class="form-input" style="padding:6px 10px; font-size:12.5px;" onchange="window.applyCopyLogsFilters()">
+              <option value="ALL">All Devices</option>
+            </select>
+          </div>
+          <div style="min-width:130px;">
+            <label style="display:block; font-size:11px; font-weight:600; color:#64748B; margin-bottom:4px;">Color Mode</label>
+            <select id="copyFilterColor" class="form-input" style="padding:6px 10px; font-size:12.5px;" onchange="window.applyCopyLogsFilters()">
+              <option value="ALL">All Modes</option>
+              <option value="MONO">Mono / B&amp;W</option>
+              <option value="COLOR">Color</option>
+            </select>
+          </div>
+          <div>
+            <label style="display:block; font-size:11px; font-weight:600; color:#64748B; margin-bottom:4px;">From Date</label>
+            <input type="date" id="copyFilterFrom" class="form-input" style="padding:6px 10px; font-size:12.5px;" onchange="window.applyCopyLogsFilters()">
+          </div>
+          <div>
+            <label style="display:block; font-size:11px; font-weight:600; color:#64748B; margin-bottom:4px;">To Date</label>
+            <input type="date" id="copyFilterTo" class="form-input" style="padding:6px 10px; font-size:12.5px;" onchange="window.applyCopyLogsFilters()">
+          </div>
+          <div style="display:flex; gap:6px;">
+            <button type="button" class="btn btn-primary btn-sm" onclick="window.applyCopyLogsFilters()">Apply</button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="window.resetCopyLogsFilters()">Reset</button>
           </div>
         </div>
         <div class="table-wrap">
@@ -1259,6 +1291,20 @@
               <tr><td colspan="8" style="text-align:center;padding:30px;color:#6B7299;">Loading photocopy logs...</td></tr>
             </tbody>
           </table>
+        </div>
+        <div style="padding:12px 20px; border-top:1px solid #E2E8F0; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; background:#FFFFFF;">
+          <div id="copyLogsPaginationInfo" style="font-size:12.5px; color:#64748B;">Showing 0 of 0 jobs</div>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <label style="font-size:12px; color:#64748B;">Rows:</label>
+            <select id="copyLogsPageSize" class="form-input" style="width:74px; padding:4px 8px; font-size:12px;" onchange="window.changeCopyLogsPageSize(this.value)">
+              <option value="25" selected>25</option>
+              <option value="50">50</option>
+              <option value="100">100</option>
+            </select>
+            <button type="button" class="btn btn-secondary btn-sm" id="copyLogsPrevBtn" onclick="window.prevCopyLogsPage()">Prev</button>
+            <span id="copyLogsPageNum" style="font-size:12.5px; font-weight:600; color:#0F172A; padding:0 4px;">Page 1 / 1</span>
+            <button type="button" class="btn btn-secondary btn-sm" id="copyLogsNextBtn" onclick="window.nextCopyLogsPage()">Next</button>
+          </div>
         </div>
       </div>
     </div>
@@ -2573,13 +2619,51 @@
           <p>Real-time audit trail of documents scanned and dispatched to recipient inboxes from Toshiba MFPs.</p>
         </div>
         <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-          <input type="search" id="scanLogsSearch" class="form-input" style="width:210px; padding:6px 10px; font-size:12.5px;" placeholder="Filter scan logs..." oninput="window.filterAdminTable('scanLogsTableBody', this.value)">
+          <input type="search" id="scanLogsSearch" class="form-input" style="width:210px; padding:6px 10px; font-size:12.5px;" placeholder="Filter scan logs..." oninput="window.onScanLogsQuickSearch(this.value)">
           <button type="button" class="btn btn-secondary" onclick="window.exportAdminTableCsv(this, 'scan-activity-logs.csv')">Export Excel</button>
           <button type="button" class="btn btn-secondary" onclick="window.loadScanActivity()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg> <span>Refresh</span></button>
         </div>
       </div>
 
       <div class="card table-card">
+        <div style="padding:12px 20px; background:#F8FAFC; border-bottom:1px solid #E2E8F0; display:flex; flex-wrap:wrap; gap:10px; align-items:flex-end;">
+          <div style="flex:1; min-width:170px;">
+            <label style="display:block; font-size:11px; font-weight:600; color:#64748B; margin-bottom:4px;">User / Email / File / IP</label>
+            <input type="text" id="scanFilterQ" class="form-input" style="padding:6px 10px; font-size:12.5px;" placeholder="Search user, email, file, IP..." onkeydown="if(event.key==='Enter') window.applyScanLogsFilters()">
+          </div>
+          <div style="min-width:160px;">
+            <label style="display:block; font-size:11px; font-weight:600; color:#64748B; margin-bottom:4px;">MFP Device</label>
+            <select id="scanFilterPrinter" class="form-input" style="padding:6px 10px; font-size:12.5px;" onchange="window.applyScanLogsFilters()">
+              <option value="ALL">All Devices</option>
+            </select>
+          </div>
+          <div style="min-width:120px;">
+            <label style="display:block; font-size:11px; font-weight:600; color:#64748B; margin-bottom:4px;">Status</label>
+            <select id="scanFilterStatus" class="form-input" style="padding:6px 10px; font-size:12.5px;" onchange="window.applyScanLogsFilters()">
+              <option value="ALL">All Statuses</option>
+            </select>
+          </div>
+          <div style="min-width:130px;">
+            <label style="display:block; font-size:11px; font-weight:600; color:#64748B; margin-bottom:4px;">Color Mode</label>
+            <select id="scanFilterColor" class="form-input" style="padding:6px 10px; font-size:12.5px;" onchange="window.applyScanLogsFilters()">
+              <option value="ALL">All Modes</option>
+              <option value="COLOR">Color</option>
+              <option value="MONO">Mono / Grayscale</option>
+            </select>
+          </div>
+          <div>
+            <label style="display:block; font-size:11px; font-weight:600; color:#64748B; margin-bottom:4px;">From Date</label>
+            <input type="date" id="scanFilterFrom" class="form-input" style="padding:6px 10px; font-size:12.5px;" onchange="window.applyScanLogsFilters()">
+          </div>
+          <div>
+            <label style="display:block; font-size:11px; font-weight:600; color:#64748B; margin-bottom:4px;">To Date</label>
+            <input type="date" id="scanFilterTo" class="form-input" style="padding:6px 10px; font-size:12.5px;" onchange="window.applyScanLogsFilters()">
+          </div>
+          <div style="display:flex; gap:6px;">
+            <button type="button" class="btn btn-primary btn-sm" onclick="window.applyScanLogsFilters()">Apply</button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="window.resetScanLogsFilters()">Reset</button>
+          </div>
+        </div>
         <div class="table-wrap">
           <table>
             <thead>
@@ -2602,6 +2686,20 @@
               </tr>
             </tbody>
           </table>
+        </div>
+        <div style="padding:12px 20px; border-top:1px solid #E2E8F0; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; background:#FFFFFF;">
+          <div id="scanLogsPaginationInfo" style="font-size:12.5px; color:#64748B;">Showing 0 of 0 scans</div>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <label style="font-size:12px; color:#64748B;">Rows:</label>
+            <select id="scanLogsPageSize" class="form-input" style="width:74px; padding:4px 8px; font-size:12px;" onchange="window.changeScanLogsPageSize(this.value)">
+              <option value="25" selected>25</option>
+              <option value="50">50</option>
+              <option value="100">100</option>
+            </select>
+            <button type="button" class="btn btn-secondary btn-sm" id="scanLogsPrevBtn" onclick="window.prevScanLogsPage()">Prev</button>
+            <span id="scanLogsPageNum" style="font-size:12.5px; font-weight:600; color:#0F172A; padding:0 4px;">Page 1 / 1</span>
+            <button type="button" class="btn btn-secondary btn-sm" id="scanLogsNextBtn" onclick="window.nextScanLogsPage()">Next</button>
+          </div>
         </div>
       </div>
     </div>

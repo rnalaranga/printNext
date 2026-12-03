@@ -165,6 +165,17 @@ public class JobService {
 
         validateOwnership(job, user);
 
+        // 2.1 User Monthly Quota Enforcement
+        if (user.getPageQuota() != null && user.getPageQuota() > 0 && user.getTotalPages() >= user.getPageQuota()) {
+            String quotaMsg = "Monthly page quota (" + user.getPageQuota() + " pages) exceeded. Used: " + user.getTotalPages() + " pages.";
+            job.setStatus(JobStatus.HELD);
+            job.setErrorMessage(quotaMsg);
+            printJobRepository.save(job);
+            auditService.logEvent("QUOTA_EXCEEDED_BLOCKED", user.getUserSid(), user.getUsername(), id,
+                    targetPrinterCode, clientIp, quotaMsg, "WARNING");
+            return ReleaseResponse.failed(id, job.getDocumentName(), targetPrinterCode, quotaMsg);
+        }
+
         // 3. Identify physical target printer (PaperCut Station resolution)
         PrinterEntity targetPrinter = resolvePrinter(targetPrinterCode, clientIp);
 

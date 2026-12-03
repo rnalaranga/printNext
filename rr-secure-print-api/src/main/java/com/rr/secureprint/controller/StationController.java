@@ -148,6 +148,8 @@ public class StationController {
 
         boolean paperEmpty = false;
         String paperEmptyMessage = "";
+        boolean paperLow = false;
+        String paperLowMessage = "";
         int tonerLevel = -1;
         if (matched != null && snmpMonitoringService != null) {
             try {
@@ -166,6 +168,21 @@ public class StationController {
                 } else if (d2Empty) {
                     paperEmpty = true;
                     paperEmptyMessage = "Drawer 2 (A3) — Paper Empty";
+                }
+                if (!paperEmpty) {
+                    java.util.List<com.rr.secureprint.service.SnmpClient.SnmpItem> alerts =
+                            com.rr.secureprint.service.SnmpClient.walk(matched.getIpAddress(), "public", "1.3.6.1.2.1.43.18.1.1", 15, 500);
+                    for (com.rr.secureprint.service.SnmpClient.SnmpItem item : alerts) {
+                        if (item.getValue() != null) {
+                            String v = item.getValue().trim();
+                            String low = v.toLowerCase();
+                            if (low.contains("paper") && low.contains("low")) {
+                                paperLow = true;
+                                paperLowMessage = v.length() > 48 ? "Low Paper — Please Refill Tray" : v;
+                                break;
+                            }
+                        }
+                    }
                 }
             } catch (Exception ignored) {}
             try {
@@ -198,6 +215,8 @@ public class StationController {
         resp.put("branding", systemSettingsService.getPublicBranding());
         resp.put("paperEmpty", paperEmpty);
         resp.put("paperEmptyMessage", paperEmptyMessage);
+        resp.put("paperLow", paperLow);
+        resp.put("paperLowMessage", paperLowMessage);
         resp.put("tonerLevel", tonerLevel);
         return ResponseEntity.ok(resp);
     }
@@ -242,6 +261,38 @@ public class StationController {
         final int walkupSetupSecs = systemSettingsService.getWalkupSetupTimeoutSecs();
         final int postJobSecs = systemSettingsService.getPostJobLockDelaySecs();
 
+        if (!"SCAN".equalsIgnoreCase(mode) && userOpt.isPresent()) {
+            UserEntity u = userOpt.get();
+            if (u.getPageQuota() != null && u.getPageQuota() > 0 && u.getTotalPages() >= u.getPageQuota()) {
+                String qMsg = "Monthly page quota (" + u.getPageQuota() + " pages) exceeded. Used: " + u.getTotalPages() + " pages.";
+                auditService.logEvent("QUOTA_EXCEEDED_BLOCKED", u.getUserSid(), u.getUsername(), null,
+                        printerCode != null ? printerCode : "MFP", clientIp, qMsg, "WARNING");
+                return ResponseEntity.status(403).body(Map.of(
+                        "success", false,
+                        "screenSwitched", false,
+                        "quotaExceeded", true,
+                        "message", qMsg
+                ));
+            }
+        }
+
+        if (!"SCAN".equalsIgnoreCase(mode) && snmpMonitoringService != null && printerOpt.isPresent()) {
+            PrinterEntity targetP = printerOpt.get();
+            var readiness = snmpMonitoringService.checkPrinterHardwareReadiness(targetP, "AUTO");
+            if (!readiness.isReady() && "PAPER_EMPTY".equalsIgnoreCase(readiness.errorCode())) {
+                auditService.logEvent("DEVICE_BLOCKED_PAPER_EMPTY",
+                        userOpt.map(UserEntity::getUserSid).orElse("SYSTEM"),
+                        username, null, targetP.getPrinterCode(), targetP.getIpAddress(),
+                        "Blocked " + mode + " unlock: " + readiness.reason(), "WARNING");
+                return ResponseEntity.status(409).body(Map.of(
+                        "success", false,
+                        "screenSwitched", false,
+                        "paperEmpty", true,
+                        "message", readiness.reason()
+                ));
+            }
+        }
+
         boolean[] screenSuccess = { false };
         printerOpt.ifPresent(p -> {
             try {
@@ -250,13 +301,10 @@ public class StationController {
             // Unlock copy/scan/print functions and set target DefaultScreen for authenticated walk-up session
             if (!"TOSHIBA_OLD".equalsIgnoreCase(p.getDeviceGeneration())) {
                 try {
-                    String targetScreen = "SCAN".equalsIgnoreCase(mode) ? "Scan"
-                            : (("USB".equalsIgnoreCase(mode) || "PRINT".equalsIgnoreCase(mode)) ? "Print"
-                            : ("HOME".equalsIgnoreCase(mode) ? "Home" : "Copy"));
-                    boolean is28Series = "TOSHIBA_28".equalsIgnoreCase(p.getDeviceGeneration())
-                            || (p.getSeriesName() != null && p.getSeriesName().contains("28"));
+                    String targetScreen = "SCAN".equalsIgnoreCase(mode) ? "Scan" : "Home";
+                    boolean useVncInstantSwitch = true; // Enable VNC instant screen switch for 08, 18, and 28 series
                     boolean unlockOk = switchScreen
-                            ? toshibaEwbService.unlockCopyAndSetDefaultScreen(p.getIpAddress(), p.getAdminUsername(), p.getAdminPassword(), targetScreen, pulseSecs, is28Series)
+                            ? toshibaEwbService.unlockCopyAndSetDefaultScreen(p.getIpAddress(), p.getAdminUsername(), p.getAdminPassword(), targetScreen, pulseSecs, useVncInstantSwitch)
                             : toshibaEwbService.setCopyRestriction(p.getIpAddress(), p.getAdminUsername(), p.getAdminPassword(), false, true);
                     if (!unlockOk && switchScreen) {
                         unlockOk = toshibaEwbService.setCopyRestriction(p.getIpAddress(), p.getAdminUsername(), p.getAdminPassword(), false, true);

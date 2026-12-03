@@ -171,6 +171,39 @@
     window.navigatePage(state.currentPage, false);
   };
 
+  // Live auto-refresh every 5s for counts, queues, and logs without manual page reload
+  setInterval(function () {
+    if (document.visibilityState !== 'visible') return;
+    if (document.querySelector('.modal.show')) return;
+    var p = state.currentPage;
+    var pageEl = document.getElementById('page-' + p);
+    if (pageEl) {
+      var searchInput = pageEl.querySelector('input[type="search"]');
+      if (searchInput && (document.activeElement === searchInput || (searchInput.value && searchInput.value.trim() !== ''))) {
+        return;
+      }
+      if (pageEl.querySelector('input[type="checkbox"]:checked')) {
+        return;
+      }
+    }
+    if (p === 'dashboard') {
+      if (typeof loadStats === 'function') loadStats();
+      if (typeof loadJobs === 'function') loadJobs();
+    } else if (p === 'users') {
+      if (typeof window.loadUsers === 'function') window.loadUsers();
+    } else if (p === 'printers') {
+      if (typeof loadPrinters === 'function') loadPrinters();
+    } else if (p === 'copy-logs') {
+      if (typeof loadCopyJobs === 'function') loadCopyJobs();
+    } else if (p === 'scan-logs') {
+      if (typeof window.loadScanActivity === 'function') window.loadScanActivity();
+    } else if (p === 'queue') {
+      if (typeof loadJobs === 'function') loadJobs();
+    } else if (p === 'audit') {
+      if (typeof loadAudit === 'function') loadAudit();
+    }
+  }, 5000);
+
   /* =========================================================================
      STATISTICS & DASHBOARD
      ========================================================================= */
@@ -1263,6 +1296,9 @@
      USER MANAGEMENT
      ========================================================================= */
 
+  var _prevUserCounters = {};
+  var _highlightedUsers = {};
+
   window.loadUsers = function () {
     fetch('/api/admin/users')
       .then(function (res) {
@@ -1270,7 +1306,20 @@
         return res.json();
       })
       .then(function (data) {
-        state.users = data || [];
+        var list = data || [];
+        var nowMs = Date.now();
+        for (var i = 0; i < list.length; i++) {
+          var u = list[i];
+          var p = u.printCount || 0;
+          var c = u.copyCount || 0;
+          var s = u.scanCount || 0;
+          var prev = _prevUserCounters[u.id];
+          if (prev && (p > prev.p || c > prev.c || s > prev.s)) {
+            _highlightedUsers[u.id] = nowMs + 5000;
+          }
+          _prevUserCounters[u.id] = { p: p, c: c, s: s };
+        }
+        state.users = list;
         renderUsers();
       })
       .catch(function (err) {
@@ -1400,8 +1449,10 @@
       '</div>';
 
     var deptCell = showDeptCol ? '<td>' + esc(u.department || 'Operations') + '</td>' : '';
+    var isBlink = (_highlightedUsers[u.id] && _highlightedUsers[u.id] > Date.now());
+    var rowCls = isBlink ? ' class="user-activity-blink"' : '';
 
-    return '<tr>' +
+    return '<tr' + rowCls + '>' +
       '<td><a href="javascript:void(0)" onclick="window.viewUserDetails(' + u.id + ')" style="font-weight:700; color:#1D4ED8; text-decoration:none;" title="Click to view full user profile">' + esc(u.username) + '</a></td>' +
       '<td>' + esc(u.displayName) + '</td>' +
       deptCell +
@@ -2110,14 +2161,54 @@
      SECURITY AUDIT TRAIL
      ========================================================================= */
 
-  window.loadAudit = function () {
-    fetch('/api/admin/audit')
+  var auditState = { page: 0, size: 25, totalPages: 1, totalElements: 0 };
+
+  window.loadAudit = function (targetPage) {
+    if (typeof targetPage === 'number' && !isNaN(targetPage)) {
+      auditState.page = Math.max(0, targetPage);
+    }
+    var sizeEl = document.getElementById('auditPageSize');
+    if (sizeEl) auditState.size = parseInt(sizeEl.value, 10) || 25;
+
+    var q = ((document.getElementById('auditSearch') || {}).value || '').trim();
+    var ev = ((document.getElementById('auditFilterEvent') || {}).value || 'ALL');
+    var st = ((document.getElementById('auditFilterStatus') || {}).value || 'ALL');
+    var usr = ((document.getElementById('auditFilterUser') || {}).value || '').trim();
+    var from = ((document.getElementById('auditFilterFrom') || {}).value || '').trim();
+    var to = ((document.getElementById('auditFilterTo') || {}).value || '').trim();
+
+    var params = new URLSearchParams();
+    params.set('paged', 'true');
+    params.set('page', String(auditState.page));
+    params.set('size', String(auditState.size));
+    if (q) params.set('q', q);
+    if (ev && ev !== 'ALL') params.set('eventType', ev);
+    if (st && st !== 'ALL') params.set('status', st);
+    if (usr) params.set('username', usr);
+    if (from) params.set('from', from);
+    if (to) params.set('to', to);
+
+    fetch('/api/admin/audit?' + params.toString())
       .then(function (res) {
         if (!res.ok) throw new Error('HTTP ' + res.status);
         return res.json();
       })
       .then(function (data) {
-        state.auditLogs = data || [];
+        if (Array.isArray(data)) {
+          state.auditLogs = data;
+          auditState.totalElements = data.length;
+          auditState.totalPages = 1;
+          auditState.page = 0;
+        } else {
+          state.auditLogs = data.items || [];
+          auditState.page = data.page || 0;
+          auditState.size = data.size || 25;
+          auditState.totalElements = data.totalElements || 0;
+          auditState.totalPages = data.totalPages || 1;
+          if (Array.isArray(data.eventTypes)) {
+            populateAuditEventTypes(data.eventTypes);
+          }
+        }
         renderAudit();
       })
       .catch(function (err) {
@@ -2129,13 +2220,62 @@
       });
   };
 
+  function populateAuditEventTypes(types) {
+    var sel = document.getElementById('auditFilterEvent');
+    if (!sel) return;
+    var cur = sel.value || 'ALL';
+    var html = '<option value="ALL">All Events</option>';
+    for (var i = 0; i < types.length; i++) {
+      html += '<option value="' + esc(types[i]) + '">' + esc(types[i]) + '</option>';
+    }
+    sel.innerHTML = html;
+    sel.value = (types.indexOf(cur) !== -1) ? cur : 'ALL';
+  }
+
+  window.auditStepPage = function (delta) {
+    var next = auditState.page + delta;
+    if (next < 0 || next >= auditState.totalPages) return;
+    window.loadAudit(next);
+  };
+
+  window.auditLastPage = function () {
+    window.loadAudit(Math.max(0, auditState.totalPages - 1));
+  };
+
+  window.resetAuditFilters = function () {
+    ['auditSearch', 'auditFilterUser', 'auditFilterFrom', 'auditFilterTo'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) el.value = '';
+    });
+    var ev = document.getElementById('auditFilterEvent'); if (ev) ev.value = 'ALL';
+    var st = document.getElementById('auditFilterStatus'); if (st) st.value = 'ALL';
+    window.loadAudit(0);
+  };
+
   function renderAudit() {
     var tbody = document.getElementById('auditTableBody');
     if (!tbody) return;
     tbody.innerHTML = '';
 
+    var infoEl = document.getElementById('auditPaginationInfo');
+    var pageInd = document.getElementById('auditPageIndicator');
+    var bFirst = document.getElementById('btnAuditFirst');
+    var bPrev = document.getElementById('btnAuditPrev');
+    var bNext = document.getElementById('btnAuditNext');
+    var bLast = document.getElementById('btnAuditLast');
+
+    var total = auditState.totalElements || 0;
+    var startIdx = total === 0 ? 0 : (auditState.page * auditState.size + 1);
+    var endIdx = Math.min(total, (auditState.page + 1) * auditState.size);
+    if (infoEl) infoEl.textContent = 'Showing ' + startIdx + ' - ' + endIdx + ' of ' + total.toLocaleString() + ' events';
+    if (pageInd) pageInd.textContent = 'Page ' + (auditState.page + 1) + ' of ' + Math.max(1, auditState.totalPages);
+    if (bFirst) bFirst.disabled = (auditState.page <= 0);
+    if (bPrev) bPrev.disabled = (auditState.page <= 0);
+    if (bNext) bNext.disabled = (auditState.page >= auditState.totalPages - 1);
+    if (bLast) bLast.disabled = (auditState.page >= auditState.totalPages - 1);
+
     if (state.auditLogs.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:30px;color:#6B7299;">No security audit events recorded.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:30px;color:#6B7299;">No matching security audit events found.</td></tr>';
       return;
     }
 
@@ -2164,15 +2304,117 @@
      WALK-UP PHOTOCOPY LOGS (TOSHIBA E-BRIDGE NEXT)
      ========================================================================= */
 
+  var copyLogsQuery = {
+    page: 0,
+    size: 25,
+    totalPages: 1,
+    totalElements: 0,
+    q: '',
+    printerName: 'ALL',
+    colorMode: 'ALL',
+    from: '',
+    to: ''
+  };
+  var copyQuickSearchTimer = null;
+
+  window.onCopyLogsQuickSearch = function (val) {
+    var filterQEl = document.getElementById('copyFilterQ');
+    if (filterQEl && filterQEl.value !== val) filterQEl.value = val;
+    clearTimeout(copyQuickSearchTimer);
+    copyQuickSearchTimer = setTimeout(function () {
+      window.applyCopyLogsFilters();
+    }, 300);
+  };
+
+  window.applyCopyLogsFilters = function () {
+    var qEl = document.getElementById('copyFilterQ');
+    var quickEl = document.getElementById('copyLogsSearch');
+    var printerEl = document.getElementById('copyFilterPrinter');
+    var colorEl = document.getElementById('copyFilterColor');
+    var fromEl = document.getElementById('copyFilterFrom');
+    var toEl = document.getElementById('copyFilterTo');
+
+    copyLogsQuery.q = qEl ? qEl.value.trim() : '';
+    if (quickEl && quickEl.value !== copyLogsQuery.q) quickEl.value = copyLogsQuery.q;
+    copyLogsQuery.printerName = printerEl ? printerEl.value : 'ALL';
+    copyLogsQuery.colorMode = colorEl ? colorEl.value : 'ALL';
+    copyLogsQuery.from = fromEl ? fromEl.value : '';
+    copyLogsQuery.to = toEl ? toEl.value : '';
+    copyLogsQuery.page = 0;
+    window.loadCopyJobs();
+  };
+
+  window.resetCopyLogsFilters = function () {
+    var ids = ['copyFilterQ', 'copyLogsSearch', 'copyFilterFrom', 'copyFilterTo'];
+    for (var i = 0; i < ids.length; i++) {
+      var el = document.getElementById(ids[i]);
+      if (el) el.value = '';
+    }
+    var printerEl = document.getElementById('copyFilterPrinter');
+    if (printerEl) printerEl.value = 'ALL';
+    var colorEl = document.getElementById('copyFilterColor');
+    if (colorEl) colorEl.value = 'ALL';
+
+    copyLogsQuery.q = '';
+    copyLogsQuery.printerName = 'ALL';
+    copyLogsQuery.colorMode = 'ALL';
+    copyLogsQuery.from = '';
+    copyLogsQuery.to = '';
+    copyLogsQuery.page = 0;
+    window.loadCopyJobs();
+  };
+
+  window.changeCopyLogsPageSize = function (newSize) {
+    copyLogsQuery.size = parseInt(newSize, 10) || 25;
+    copyLogsQuery.page = 0;
+    window.loadCopyJobs();
+  };
+
+  window.prevCopyLogsPage = function () {
+    if (copyLogsQuery.page > 0) {
+      copyLogsQuery.page--;
+      window.loadCopyJobs();
+    }
+  };
+
+  window.nextCopyLogsPage = function () {
+    if (copyLogsQuery.page + 1 < copyLogsQuery.totalPages) {
+      copyLogsQuery.page++;
+      window.loadCopyJobs();
+    }
+  };
+
   window.loadCopyJobs = function () {
-    fetch('/api/admin/copy-jobs')
+    var params = new URLSearchParams();
+    params.set('paged', 'true');
+    params.set('page', String(copyLogsQuery.page));
+    params.set('size', String(copyLogsQuery.size));
+    if (copyLogsQuery.q) params.set('q', copyLogsQuery.q);
+    if (copyLogsQuery.printerName && copyLogsQuery.printerName !== 'ALL') params.set('printerName', copyLogsQuery.printerName);
+    if (copyLogsQuery.colorMode && copyLogsQuery.colorMode !== 'ALL') params.set('colorMode', copyLogsQuery.colorMode);
+    if (copyLogsQuery.from) params.set('from', copyLogsQuery.from);
+    if (copyLogsQuery.to) params.set('to', copyLogsQuery.to);
+
+    fetch('/api/admin/copy-jobs?' + params.toString())
       .then(function (res) {
         if (!res.ok) throw new Error('HTTP ' + res.status);
         return res.json();
       })
       .then(function (data) {
-        state.copyJobs = data || [];
+        var items = Array.isArray(data) ? data : (data.items || []);
+        state.copyJobs = items;
+        if (!Array.isArray(data)) {
+          copyLogsQuery.page = data.page || 0;
+          copyLogsQuery.size = data.size || copyLogsQuery.size;
+          copyLogsQuery.totalPages = data.totalPages || 1;
+          copyLogsQuery.totalElements = data.totalElements || 0;
+          populateCopyPrinterFilter(data.printers || []);
+        } else {
+          copyLogsQuery.totalElements = items.length;
+          copyLogsQuery.totalPages = 1;
+        }
         renderCopyJobs();
+        updateCopyLogsPagination();
       })
       .catch(function (err) {
         console.error('Copy jobs error:', err);
@@ -2183,13 +2425,43 @@
       });
   };
 
+  function populateCopyPrinterFilter(printers) {
+    var sel = document.getElementById('copyFilterPrinter');
+    if (!sel) return;
+    var currentVal = copyLogsQuery.printerName || 'ALL';
+    var html = '<option value="ALL">All Devices</option>';
+    for (var i = 0; i < printers.length; i++) {
+      var name = printers[i];
+      if (!name) continue;
+      html += '<option value="' + esc(name) + '">' + esc(name) + '</option>';
+    }
+    sel.innerHTML = html;
+    sel.value = currentVal;
+  }
+
+  function updateCopyLogsPagination() {
+    var infoEl = document.getElementById('copyLogsPaginationInfo');
+    var pageNumEl = document.getElementById('copyLogsPageNum');
+    var prevBtn = document.getElementById('copyLogsPrevBtn');
+    var nextBtn = document.getElementById('copyLogsNextBtn');
+
+    var total = copyLogsQuery.totalElements || 0;
+    var start = total === 0 ? 0 : (copyLogsQuery.page * copyLogsQuery.size) + 1;
+    var end = Math.min(total, (copyLogsQuery.page + 1) * copyLogsQuery.size);
+
+    if (infoEl) infoEl.textContent = 'Showing ' + start + '–' + end + ' of ' + total + ' jobs';
+    if (pageNumEl) pageNumEl.textContent = 'Page ' + (copyLogsQuery.page + 1) + ' / ' + Math.max(1, copyLogsQuery.totalPages);
+    if (prevBtn) prevBtn.disabled = copyLogsQuery.page <= 0;
+    if (nextBtn) nextBtn.disabled = (copyLogsQuery.page + 1) >= copyLogsQuery.totalPages;
+  }
+
   function renderCopyJobs() {
     var tbody = document.getElementById('copyJobsTableBody');
     if (!tbody) return;
     tbody.innerHTML = '';
 
     if (!state.copyJobs || state.copyJobs.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:30px;color:#6B7299;">No walk-up photocopy jobs recorded yet. Polling runs every 60s.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:30px;color:#6B7299;">No walk-up photocopy jobs match the current filters.</td></tr>';
       return;
     }
 
@@ -3364,6 +3636,8 @@
         var switchPulseInput = document.getElementById('settingNativeSwitchPulse');
         var jobExpiryInput = document.getElementById('settingJobExpiryMinutes');
         var supportInput = document.getElementById('settingSupportContact');
+        var pageRateInput = document.getElementById('settingPageRateLkr');
+        var colorRateInput = document.getElementById('settingColorPageRateLkr');
 
         if (orgInput) orgInput.value = settings.organizationName || '';
         if (titleInput) titleInput.value = settings.systemTitle || '';
@@ -3374,6 +3648,8 @@
         if (switchPulseInput) switchPulseInput.value = settings.nativeSwitchPulseSecs || 1;
         if (jobExpiryInput) jobExpiryInput.value = settings.jobExpiryMinutes || 60;
         if (supportInput) supportInput.value = settings.supportContact || '';
+        if (pageRateInput) pageRateInput.value = (settings.pageRateLkr != null ? settings.pageRateLkr : 3.00);
+        if (colorRateInput) colorRateInput.value = (settings.colorPageRateLkr != null ? settings.colorPageRateLkr : 3.00);
 
         // SMTP settings
         var smtpHostInput = document.getElementById('settingSmtpHost');
@@ -3625,6 +3901,12 @@
     var jobExpiryEl = document.getElementById('settingJobExpiryMinutes');
     var jobExpiryMins = jobExpiryEl ? (parseInt(jobExpiryEl.value, 10) || 60) : 60;
     var support = (document.getElementById('settingSupportContact').value || '').trim();
+    var pageRateEl = document.getElementById('settingPageRateLkr');
+    var pageRateLkr = pageRateEl ? parseFloat(pageRateEl.value) : 3.0;
+    if (isNaN(pageRateLkr) || pageRateLkr < 0) pageRateLkr = 3.0;
+    var colorRateEl = document.getElementById('settingColorPageRateLkr');
+    var colorPageRateLkr = colorRateEl ? parseFloat(colorRateEl.value) : 3.0;
+    if (isNaN(colorPageRateLkr) || colorPageRateLkr < 0) colorPageRateLkr = 3.0;
 
     if (!orgName) {
       showToast('Organization name is required.', 'error');
@@ -3654,7 +3936,9 @@
         postJobLockDelaySecs: postJobSecs,
         nativeSwitchPulseSecs: switchPulseSecs,
         jobExpiryMinutes: jobExpiryMins,
-        supportContact: support
+        supportContact: support,
+        pageRateLkr: pageRateLkr,
+        colorPageRateLkr: colorPageRateLkr
       })
     })
     .then(function (res) {
@@ -3816,17 +4100,171 @@
       });
   };
 
+  var scanLogsQuery = {
+    page: 0,
+    size: 25,
+    totalPages: 1,
+    totalElements: 0,
+    q: '',
+    printerName: 'ALL',
+    status: 'ALL',
+    colorMode: 'ALL',
+    from: '',
+    to: ''
+  };
+  var scanQuickSearchTimer = null;
+
+  window.onScanLogsQuickSearch = function (val) {
+    var filterQEl = document.getElementById('scanFilterQ');
+    if (filterQEl && filterQEl.value !== val) filterQEl.value = val;
+    clearTimeout(scanQuickSearchTimer);
+    scanQuickSearchTimer = setTimeout(function () {
+      window.applyScanLogsFilters();
+    }, 300);
+  };
+
+  window.applyScanLogsFilters = function () {
+    var qEl = document.getElementById('scanFilterQ');
+    var quickEl = document.getElementById('scanLogsSearch');
+    var printerEl = document.getElementById('scanFilterPrinter');
+    var statusEl = document.getElementById('scanFilterStatus');
+    var colorEl = document.getElementById('scanFilterColor');
+    var fromEl = document.getElementById('scanFilterFrom');
+    var toEl = document.getElementById('scanFilterTo');
+
+    scanLogsQuery.q = qEl ? qEl.value.trim() : '';
+    if (quickEl && quickEl.value !== scanLogsQuery.q) quickEl.value = scanLogsQuery.q;
+    scanLogsQuery.printerName = printerEl ? printerEl.value : 'ALL';
+    scanLogsQuery.status = statusEl ? statusEl.value : 'ALL';
+    scanLogsQuery.colorMode = colorEl ? colorEl.value : 'ALL';
+    scanLogsQuery.from = fromEl ? fromEl.value : '';
+    scanLogsQuery.to = toEl ? toEl.value : '';
+    scanLogsQuery.page = 0;
+    window.loadScanActivity();
+  };
+
+  window.resetScanLogsFilters = function () {
+    var ids = ['scanFilterQ', 'scanLogsSearch', 'scanFilterFrom', 'scanFilterTo'];
+    for (var i = 0; i < ids.length; i++) {
+      var el = document.getElementById(ids[i]);
+      if (el) el.value = '';
+    }
+    var printerEl = document.getElementById('scanFilterPrinter');
+    if (printerEl) printerEl.value = 'ALL';
+    var statusEl = document.getElementById('scanFilterStatus');
+    if (statusEl) statusEl.value = 'ALL';
+    var colorEl = document.getElementById('scanFilterColor');
+    if (colorEl) colorEl.value = 'ALL';
+
+    scanLogsQuery.q = '';
+    scanLogsQuery.printerName = 'ALL';
+    scanLogsQuery.status = 'ALL';
+    scanLogsQuery.colorMode = 'ALL';
+    scanLogsQuery.from = '';
+    scanLogsQuery.to = '';
+    scanLogsQuery.page = 0;
+    window.loadScanActivity();
+  };
+
+  window.changeScanLogsPageSize = function (newSize) {
+    scanLogsQuery.size = parseInt(newSize, 10) || 25;
+    scanLogsQuery.page = 0;
+    window.loadScanActivity();
+  };
+
+  window.prevScanLogsPage = function () {
+    if (scanLogsQuery.page > 0) {
+      scanLogsQuery.page--;
+      window.loadScanActivity();
+    }
+  };
+
+  window.nextScanLogsPage = function () {
+    if (scanLogsQuery.page + 1 < scanLogsQuery.totalPages) {
+      scanLogsQuery.page++;
+      window.loadScanActivity();
+    }
+  };
+
+  function populateScanFilterDropdowns(printers, statuses) {
+    var printerSel = document.getElementById('scanFilterPrinter');
+    if (printerSel) {
+      var curP = scanLogsQuery.printerName || 'ALL';
+      var pHtml = '<option value="ALL">All Devices</option>';
+      for (var i = 0; i < (printers || []).length; i++) {
+        if (!printers[i]) continue;
+        pHtml += '<option value="' + esc(printers[i]) + '">' + esc(printers[i]) + '</option>';
+      }
+      printerSel.innerHTML = pHtml;
+      printerSel.value = curP;
+    }
+    var statusSel = document.getElementById('scanFilterStatus');
+    if (statusSel) {
+      var curS = scanLogsQuery.status || 'ALL';
+      var sHtml = '<option value="ALL">All Statuses</option>';
+      for (var j = 0; j < (statuses || []).length; j++) {
+        if (!statuses[j]) continue;
+        sHtml += '<option value="' + esc(statuses[j]) + '">' + esc(statuses[j]) + '</option>';
+      }
+      statusSel.innerHTML = sHtml;
+      statusSel.value = curS;
+    }
+  }
+
+  function updateScanLogsPagination() {
+    var infoEl = document.getElementById('scanLogsPaginationInfo');
+    var pageNumEl = document.getElementById('scanLogsPageNum');
+    var prevBtn = document.getElementById('scanLogsPrevBtn');
+    var nextBtn = document.getElementById('scanLogsNextBtn');
+
+    var total = scanLogsQuery.totalElements || 0;
+    var start = total === 0 ? 0 : (scanLogsQuery.page * scanLogsQuery.size) + 1;
+    var end = Math.min(total, (scanLogsQuery.page + 1) * scanLogsQuery.size);
+
+    if (infoEl) infoEl.textContent = 'Showing ' + start + '–' + end + ' of ' + total + ' scans';
+    if (pageNumEl) pageNumEl.textContent = 'Page ' + (scanLogsQuery.page + 1) + ' / ' + Math.max(1, scanLogsQuery.totalPages);
+    if (prevBtn) prevBtn.disabled = scanLogsQuery.page <= 0;
+    if (nextBtn) nextBtn.disabled = (scanLogsQuery.page + 1) >= scanLogsQuery.totalPages;
+  }
+
   window.loadScanActivity = function () {
     var tbody = document.getElementById('scanLogsTableBody');
     if (!tbody) return;
 
     tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding:30px; color:var(--text-muted);">Loading scan records...</td></tr>';
 
-    fetch('/api/admin/scans')
-      .then(function (res) { return res.json(); })
-      .then(function (scans) {
+    var params = new URLSearchParams();
+    params.set('paged', 'true');
+    params.set('page', String(scanLogsQuery.page));
+    params.set('size', String(scanLogsQuery.size));
+    if (scanLogsQuery.q) params.set('q', scanLogsQuery.q);
+    if (scanLogsQuery.printerName && scanLogsQuery.printerName !== 'ALL') params.set('printerName', scanLogsQuery.printerName);
+    if (scanLogsQuery.status && scanLogsQuery.status !== 'ALL') params.set('status', scanLogsQuery.status);
+    if (scanLogsQuery.colorMode && scanLogsQuery.colorMode !== 'ALL') params.set('colorMode', scanLogsQuery.colorMode);
+    if (scanLogsQuery.from) params.set('from', scanLogsQuery.from);
+    if (scanLogsQuery.to) params.set('to', scanLogsQuery.to);
+
+    fetch('/api/admin/scans?' + params.toString())
+      .then(function (res) {
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return res.json();
+      })
+      .then(function (data) {
+        var scans = Array.isArray(data) ? data : (data.items || []);
+        if (!Array.isArray(data)) {
+          scanLogsQuery.page = data.page || 0;
+          scanLogsQuery.size = data.size || scanLogsQuery.size;
+          scanLogsQuery.totalPages = data.totalPages || 1;
+          scanLogsQuery.totalElements = data.totalElements || 0;
+          populateScanFilterDropdowns(data.printers || [], data.statuses || []);
+        } else {
+          scanLogsQuery.totalElements = scans.length;
+          scanLogsQuery.totalPages = 1;
+        }
+        updateScanLogsPagination();
+
         if (!scans || !scans.length) {
-          tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding:40px; color:var(--text-muted);"><div style="font-size:24px; margin-bottom:8px;">📧</div><div>No Scan-to-Email activity recorded yet.</div><div style="font-size:12px; margin-top:4px;">Use the Toshiba Touchscreen Terminal to scan documents directly to recipient emails.</div></td></tr>';
+          tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding:40px; color:var(--text-muted);"><div style="font-size:24px; margin-bottom:8px;">📧</div><div>No Scan-to-Email records match the current filters.</div></td></tr>';
           return;
         }
 
@@ -6335,9 +6773,13 @@
     }
 
     modal.style.display = 'flex';
+    if (window.NocPrinter3D) {
+      setTimeout(function () { window.NocPrinter3D.render('noc3dViewport', p); }, 20);
+    }
   };
 
   window.closeNocDeviceModal = function () {
+    if (window.NocPrinter3D) window.NocPrinter3D.dispose();
     var modal = document.getElementById('modalNocDeviceDetail');
     if (modal) modal.style.display = 'none';
   };
@@ -6353,7 +6795,12 @@
       { id: 'top-users', code: 'RPT-04', label: 'Top 10 Heavy Users', desc: 'Highest-volume users ranked by total print & copy pages.' },
       { id: 'inactive-users', code: 'RPT-05', label: 'Zero-Usage / Inactive Users', desc: 'Directory accounts with zero recorded print, copy, or scan output.' },
       { id: 'quota-compliance', code: 'RPT-06', label: 'User Quota Compliance', desc: 'Tracks monthly consumption against the 1,000-page threshold.' },
-      { id: 'user-printer-matrix', code: 'RPT-21', label: 'User x Printer Copy & Print Breakdown', desc: 'Shows which printers each user used and exact copy/print/scan counts per MFP.' }
+      { id: 'user-printer-matrix', code: 'RPT-21', label: 'User x Printer Copy & Print Breakdown', desc: 'Shows which printers each user used and exact copy/print/scan counts per MFP.' },
+      { id: 'copy-user-summary', code: 'RPT-22', label: 'Copy Counter — By User', desc: 'Walk-up photocopy counts, mono/color split & billing per user.' },
+      { id: 'copy-cost-center', code: 'RPT-23', label: 'Copy Counter — By Cost Center', desc: 'Cost center (extensionAttribute3) photocopy accounting.' },
+      { id: 'copy-printer-summary', code: 'RPT-24', label: 'Copy Counter — By MFP / Printer', desc: 'Hardware photocopy totals & reset offsets per Toshiba MFP.' },
+      { id: 'copy-user-printer-matrix', code: 'RPT-25', label: 'Copy Counter — User x CC x MFP', desc: 'Multi-dimensional copy matrix across users, cost centers & MFPs.' },
+      { id: 'cost-center-summary', code: 'RPT-26', label: 'Cost Center Allocation (All)', desc: 'Combined Print + Copy billing per Cost Center.' }
     ]],
     ['Printers & Consumables', [
       { id: 'printer-utilization', code: 'RPT-07', label: 'Printer Fleet Utilization', desc: 'Job counts, page throughput, share %, and online status per MFP.' },
@@ -6508,7 +6955,7 @@
     } else if (mode === 'sap') {
       if (sapView) sapView.style.display = '';
       if (btnSap) { btnSap.classList.remove('btn-secondary'); btnSap.classList.add('btn-primary'); }
-      if (!sapState.data && window.sapExecuteQuery) window.sapExecuteQuery();
+      if (window.sapExecuteQuery) window.sapExecuteQuery();
     } else {
       if (isoView) isoView.style.display = '';
       if (btnIso) { btnIso.classList.remove('btn-secondary'); btnIso.classList.add('btn-primary'); }
@@ -7174,11 +7621,19 @@
 
   var sapState = { data: null, activeCols: [], sortCol: -1, sortDir: 'asc' };
 
+  window.sapSelectVariant = function (dim) {
+    var sel = document.getElementById('sapGroupBy');
+    if (sel) sel.value = dim;
+    window.sapExecuteQuery();
+  };
+
   window.sapExecuteQuery = function () {
     var payload = {
-      groupBy: (document.getElementById('sapGroupBy') || {}).value || 'USER_PRINTER',
+      groupBy: (document.getElementById('sapGroupBy') || {}).value || 'COPY_USER',
       from: (document.getElementById('sapFrom') || {}).value || '',
       to: (document.getElementById('sapTo') || {}).value || '',
+      user: ((document.getElementById('sapUser') || {}).value || '').trim(),
+      costCenter: ((document.getElementById('sapCostCenter') || {}).value || '').trim(),
       department: ((document.getElementById('sapDept') || {}).value || '').trim(),
       printer: ((document.getElementById('sapPrinter') || {}).value || '').trim()
     };
@@ -7252,9 +7707,9 @@
     cols.forEach(function (c, idx) {
       var low = String(c).toLowerCase();
       if (preset === 'copy') {
-        if (low.indexOf('user') !== -1 || low.indexOf('dept') !== -1 || low.indexOf('department') !== -1 || low.indexOf('printer') !== -1 || low.indexOf('copy') !== -1 || low.indexOf('ip') !== -1) out.push(idx);
+        if (low.indexOf('user') !== -1 || low.indexOf('dept') !== -1 || low.indexOf('department') !== -1 || low.indexOf('cost center') !== -1 || low.indexOf('printer') !== -1 || low.indexOf('copy') !== -1 || low.indexOf('mono') !== -1 || low.indexOf('color') !== -1 || low.indexOf('share') !== -1 || low.indexOf('ip') !== -1) out.push(idx);
       } else if (preset === 'cost') {
-        if (low.indexOf('user') !== -1 || low.indexOf('dept') !== -1 || low.indexOf('department') !== -1 || low.indexOf('printer') !== -1 || low.indexOf('total') !== -1 || low.indexOf('cost') !== -1 || low.indexOf('lkr') !== -1) out.push(idx);
+        if (low.indexOf('user') !== -1 || low.indexOf('dept') !== -1 || low.indexOf('department') !== -1 || low.indexOf('cost center') !== -1 || low.indexOf('printer') !== -1 || low.indexOf('total') !== -1 || low.indexOf('cost') !== -1 || low.indexOf('lkr') !== -1) out.push(idx);
       }
     });
     sapState.activeCols = out.length ? out : cols.map(function (_, idx) { return idx; });
@@ -7273,7 +7728,7 @@
   };
 
   window.sapClearQuery = function () {
-    ['sapFrom', 'sapTo', 'sapDept', 'sapPrinter', 'sapQuickFilter'].forEach(function (id) {
+    ['sapFrom', 'sapTo', 'sapUser', 'sapCostCenter', 'sapDept', 'sapPrinter', 'sapQuickFilter'].forEach(function (id) {
       var el = document.getElementById(id); if (el) el.value = '';
     });
     sapState.data = null;
@@ -8570,6 +9025,12 @@ window.sapMaintRenderAlv = function() {
 
 document.addEventListener('keydown', function(e) {
   if (e.key === 'F8') {
+    var sapView = document.getElementById('sapReportBuilderView');
+    if (sapView && sapView.style.display !== 'none' && typeof window.sapExecuteQuery === 'function') {
+      e.preventDefault();
+      window.sapExecuteQuery();
+      return;
+    }
     var p = document.getElementById('repPanelSapMaint');
     if (p && p.style.display !== 'none') {
       e.preventDefault();

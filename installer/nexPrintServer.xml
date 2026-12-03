@@ -1,0 +1,15 @@
+<service>
+  <id>nexPrintServer</id>
+  <name>nexPrint Enterprise Print Server</name>
+  <description>nexPrint Pull-Print, Copy/Scan Accounting, and Toshiba MFP Controller Service</description>
+  <executable>%BASE%\jre\bin\java.exe</executable>
+  <arguments>-Xms256m -Xmx1024m -jar "%BASE%\rr-secure-print-api.jar" --server.port=8080 --app.spool.storage-dir="%ProgramData%\nexPrint\spool_data" --spring.datasource.url="jdbc:h2:file:%ProgramData%\nexPrint\data\rr_secure_print;AUTO_SERVER=TRUE;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1" --spring.web.resources.static-locations="file:%BASE%\web\,classpath:/static/"</arguments>
+  <workingdirectory>%ProgramData%\nexPrint</workingdirectory>
+  <startmode>Automatic</startmode>
+  <onfailure action="restart" delay="5 sec"/>
+  <logpath>%ProgramData%\nexPrint\logs</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>5</keepFiles>
+  </log>
+</service>

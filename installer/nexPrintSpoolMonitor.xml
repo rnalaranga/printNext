@@ -1,0 +1,15 @@
+<service>
+  <id>nexPrintSpoolMonitor</id>
+  <name>nexPrint Windows Spool Monitor</name>
+  <description>Captures and holds Windows Spooler print jobs for nexPrint Pull-Print release</description>
+  <executable>powershell.exe</executable>
+  <arguments>-NoProfile -ExecutionPolicy Bypass -File "%BASE%\scripts\start-spool-monitor.ps1"</arguments>
+  <workingdirectory>%ProgramData%\nexPrint</workingdirectory>
+  <startmode>Automatic</startmode>
+  <onfailure action="restart" delay="5 sec"/>
+  <logpath>%ProgramData%\nexPrint\logs</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>5</keepFiles>
+  </log>
+</service>

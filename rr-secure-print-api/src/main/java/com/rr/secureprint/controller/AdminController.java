@@ -40,6 +40,14 @@ public class AdminController {
     private final SmtpEmailService smtpEmailService;
     private final ToshibaEwbService toshibaEwbService;
     private final SnmpMonitoringService snmpMonitoringService;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.rr.secureprint.repository.UserRepository userRepository;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.rr.secureprint.repository.PrinterRepository printerRepository;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.rr.secureprint.service.AuditService auditService;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.rr.secureprint.service.ReportService reportService;
 
     public AdminController(JobService jobService,
                            AuthService authService,
@@ -463,6 +471,60 @@ public class AdminController {
         return ResponseEntity.ok(Map.of("message", "Password successfully reset."));
     }
 
+    @PostMapping("/users/reset-counts")
+    public ResponseEntity<?> resetUserCounts(
+            @RequestParam(value = "userId", required = false) Long userId,
+            HttpServletRequest httpRequest) {
+        if (!isAdmin(httpRequest)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Admin privileges required."));
+        }
+        String adminUser = getAdminActorName(httpRequest);
+        if (userId != null) {
+            userRepository.findById(userId).ifPresent(u -> {
+                reportService.resetCounters("USER", u.getUsername());
+            });
+            auditService.logEvent("USER_COUNTS_RESET", adminUser, adminUser, null, String.valueOf(userId),
+                    httpRequest.getRemoteAddr(), "Reset print/copy/scan counts for user ID " + userId, "SUCCESS");
+            return ResponseEntity.ok(Map.of("message", "User counts reset."));
+        }
+        Map<String, Object> res = reportService.resetCounters("ALL", "");
+        auditService.logEvent("ALL_USER_COUNTS_RESET", adminUser, adminUser, null, "ALL",
+                httpRequest.getRemoteAddr(), "Reset print/copy/scan counts & job counters for all users", "SUCCESS");
+        return ResponseEntity.ok(Map.of("message", "All user & job counts reset.", "count", res.getOrDefault("usersReset", 0)));
+    }
+
+    @PostMapping("/printers/reset-counts")
+    public ResponseEntity<?> resetPrinterCounts(
+            @RequestParam(value = "printerId", required = false) Long printerId,
+            HttpServletRequest httpRequest) {
+        if (!isAdmin(httpRequest)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Admin privileges required."));
+        }
+        String adminUser = getAdminActorName(httpRequest);
+        java.time.Instant now = java.time.Instant.now();
+        if (printerId != null) {
+            printerRepository.findById(printerId).ifPresent(p -> {
+                p.setCounterOffsetPages(0L);
+                p.setCounterResetAt(now);
+                printerRepository.save(p);
+                reportService.resetCounters("PRINTER", p.getIpAddress());
+            });
+            auditService.logEvent("PRINTER_COUNTS_RESET", adminUser, adminUser, null, String.valueOf(printerId),
+                    httpRequest.getRemoteAddr(), "Reset machine counter for printer ID " + printerId, "SUCCESS");
+            return ResponseEntity.ok(Map.of("message", "Machine count reset."));
+        }
+        var allPrinters = printerRepository.findAll();
+        allPrinters.forEach(p -> {
+            p.setCounterOffsetPages(0L);
+            p.setCounterResetAt(now);
+        });
+        printerRepository.saveAll(allPrinters);
+        reportService.resetCounters("ALL", "");
+        auditService.logEvent("ALL_PRINTER_COUNTS_RESET", adminUser, adminUser, null, "ALL",
+                httpRequest.getRemoteAddr(), "Reset machine counters & job totals for all printers", "SUCCESS");
+        return ResponseEntity.ok(Map.of("message", "All machine & job counts reset.", "count", allPrinters.size()));
+    }
+
     /* =========================================================================
        ACTIVE DIRECTORY & LDAP INTEGRATION ENDPOINTS
        ========================================================================= */
@@ -540,14 +602,92 @@ public class AdminController {
     }
 
     @GetMapping("/audit")
-    public ResponseEntity<?> getAuditLogs(HttpServletRequest httpRequest) {
+    public ResponseEntity<?> getAuditLogs(
+            @RequestParam(value = "paged", defaultValue = "false") boolean paged,
+            @RequestParam(value = "page", defaultValue = "0") int page,
+            @RequestParam(value = "size", defaultValue = "25") int size,
+            @RequestParam(value = "q", required = false) String q,
+            @RequestParam(value = "eventType", required = false) String eventType,
+            @RequestParam(value = "status", required = false) String status,
+            @RequestParam(value = "username", required = false) String username,
+            @RequestParam(value = "printerCode", required = false) String printerCode,
+            @RequestParam(value = "from", required = false) String from,
+            @RequestParam(value = "to", required = false) String to,
+            HttpServletRequest httpRequest) {
         if (!isAdmin(httpRequest)) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Admin privileges required."));
         }
-        List<AuditLogDto> logs = auditLogRepository.findTop100ByOrderByTimestampDesc().stream()
-                .map(AuditLogDto::fromEntity)
-                .toList();
-        return ResponseEntity.ok(logs);
+        if (!paged) {
+            List<AuditLogDto> logs = auditLogRepository.findTop100ByOrderByTimestampDesc().stream()
+                    .map(AuditLogDto::fromEntity)
+                    .toList();
+            return ResponseEntity.ok(logs);
+        }
+
+        int safePage = Math.max(0, page);
+        int safeSize = Math.max(5, Math.min(200, size));
+        org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.PageRequest.of(
+                safePage, safeSize, org.springframework.data.domain.Sort.by(org.springframework.data.domain.Sort.Direction.DESC, "timestamp"));
+
+        java.time.Instant fromTs = parseAuditBoundary(from, false);
+        java.time.Instant toTs = parseAuditBoundary(to, true);
+
+        org.springframework.data.jpa.domain.Specification<com.rr.secureprint.entity.AuditLog> spec = (root, query, cb) -> {
+            List<jakarta.persistence.criteria.Predicate> preds = new java.util.ArrayList<>();
+            if (q != null && !q.isBlank()) {
+                String pat = "%" + q.trim().toLowerCase() + "%";
+                preds.add(cb.or(
+                        cb.like(cb.lower(cb.coalesce(root.get("eventType"), "")), pat),
+                        cb.like(cb.lower(cb.coalesce(root.get("username"), "")), pat),
+                        cb.like(cb.lower(cb.coalesce(root.get("printerCode"), "")), pat),
+                        cb.like(cb.lower(cb.coalesce(root.get("actionDetails"), "")), pat),
+                        cb.like(cb.lower(cb.coalesce(root.get("ipAddress"), "")), pat)
+                ));
+            }
+            if (eventType != null && !eventType.isBlank() && !"ALL".equalsIgnoreCase(eventType)) {
+                preds.add(cb.equal(cb.upper(root.get("eventType")), eventType.trim().toUpperCase()));
+            }
+            if (status != null && !status.isBlank() && !"ALL".equalsIgnoreCase(status)) {
+                preds.add(cb.equal(cb.upper(root.get("status")), status.trim().toUpperCase()));
+            }
+            if (username != null && !username.isBlank()) {
+                preds.add(cb.like(cb.lower(cb.coalesce(root.get("username"), "")), "%" + username.trim().toLowerCase() + "%"));
+            }
+            if (printerCode != null && !printerCode.isBlank()) {
+                preds.add(cb.like(cb.lower(cb.coalesce(root.get("printerCode"), "")), "%" + printerCode.trim().toLowerCase() + "%"));
+            }
+            if (fromTs != null) {
+                preds.add(cb.greaterThanOrEqualTo(root.get("timestamp"), fromTs));
+            }
+            if (toTs != null) {
+                preds.add(cb.lessThanOrEqualTo(root.get("timestamp"), toTs));
+            }
+            return cb.and(preds.toArray(new jakarta.persistence.criteria.Predicate[0]));
+        };
+
+        org.springframework.data.domain.Page<com.rr.secureprint.entity.AuditLog> resultPage = auditLogRepository.findAll(spec, pageable);
+        List<AuditLogDto> items = resultPage.getContent().stream().map(AuditLogDto::fromEntity).toList();
+        List<String> eventTypes = auditLogRepository.findDistinctEventTypes();
+
+        return ResponseEntity.ok(Map.of(
+                "items", items,
+                "page", resultPage.getNumber(),
+                "size", resultPage.getSize(),
+                "totalElements", resultPage.getTotalElements(),
+                "totalPages", Math.max(1, resultPage.getTotalPages()),
+                "eventTypes", eventTypes
+        ));
+    }
+
+    private java.time.Instant parseAuditBoundary(String isoDate, boolean endOfDay) {
+        if (isoDate == null || isoDate.isBlank()) return null;
+        try {
+            java.time.LocalDate d = java.time.LocalDate.parse(isoDate.trim());
+            java.time.ZoneId zone = java.time.ZoneId.systemDefault();
+            return endOfDay ? d.plusDays(1).atStartOfDay(zone).toInstant().minusMillis(1) : d.atStartOfDay(zone).toInstant();
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     @GetMapping("/stats")
@@ -591,11 +731,27 @@ public class AdminController {
        ========================================================================= */
 
     @GetMapping("/copy-jobs")
-    public ResponseEntity<?> getRecentCopyJobs(HttpServletRequest httpRequest) {
+    public ResponseEntity<?> getRecentCopyJobs(
+            @RequestParam(value = "paged", defaultValue = "false") boolean paged,
+            @RequestParam(value = "page", defaultValue = "0") int page,
+            @RequestParam(value = "size", defaultValue = "25") int size,
+            @RequestParam(value = "q", required = false) String q,
+            @RequestParam(value = "username", required = false) String username,
+            @RequestParam(value = "printerName", required = false) String printerName,
+            @RequestParam(value = "colorMode", required = false) String colorMode,
+            @RequestParam(value = "from", required = false) String from,
+            @RequestParam(value = "to", required = false) String to,
+            HttpServletRequest httpRequest) {
         if (!isAdmin(httpRequest)) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Admin privileges required."));
         }
-        return ResponseEntity.ok(copyTrackingService.getRecentCopyJobs());
+        if (!paged) {
+            return ResponseEntity.ok(copyTrackingService.getRecentCopyJobs());
+        }
+        java.time.Instant fromTs = parseAuditBoundary(from, false);
+        java.time.Instant toTs = parseAuditBoundary(to, true);
+        return ResponseEntity.ok(copyTrackingService.searchCopyJobs(
+                page, size, q, username, printerName, colorMode, fromTs, toTs));
     }
 
     @PostMapping("/printers/poll-copy-jobs")
@@ -681,11 +837,27 @@ public class AdminController {
        ========================================================================= */
 
     @GetMapping("/scans")
-    public ResponseEntity<?> getScanActivity(HttpServletRequest httpRequest) {
+    public ResponseEntity<?> getScanActivity(
+            @RequestParam(value = "paged", defaultValue = "false") boolean paged,
+            @RequestParam(value = "page", defaultValue = "0") int page,
+            @RequestParam(value = "size", defaultValue = "25") int size,
+            @RequestParam(value = "q", required = false) String q,
+            @RequestParam(value = "status", required = false) String status,
+            @RequestParam(value = "colorMode", required = false) String colorMode,
+            @RequestParam(value = "printerName", required = false) String printerName,
+            @RequestParam(value = "from", required = false) String from,
+            @RequestParam(value = "to", required = false) String to,
+            HttpServletRequest httpRequest) {
         if (!isAdmin(httpRequest)) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Admin privileges required."));
         }
-        return ResponseEntity.ok(scanService.getRecentScans());
+        if (!paged) {
+            return ResponseEntity.ok(scanService.getRecentScans());
+        }
+        java.time.Instant fromTs = parseAuditBoundary(from, false);
+        java.time.Instant toTs = parseAuditBoundary(to, true);
+        return ResponseEntity.ok(scanService.searchScans(
+                page, size, q, status, colorMode, printerName, fromTs, toTs));
     }
 
     @PostMapping("/scans/test-email")

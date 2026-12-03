@@ -133,6 +133,14 @@
           // Native Copy/Scan screen opened: immediately pre-restore DefaultScreen=EWB so Sleep/Wake returns to EWB
           sendCopyScreenOpenedBeacon();
         }
+      } else {
+        // Waking up / returning to EWB after auto-sleep: ensure locked PIN screen & fresh station status
+        if (state.currentUser || state.isNativeOperationActive) {
+          window.emergencyLockAndLogout('HARDWARE_WAKE_VISIBLE');
+        } else {
+          if (typeof window.showAuthScreen === 'function') window.showAuthScreen();
+          initStationInfo();
+        }
       }
     }
 
@@ -153,9 +161,14 @@
       var now = Date.now ? Date.now() : new Date().getTime();
       var gap = now - lastHardwareTick;
       lastHardwareTick = now;
-      if (gap > 3500 && (state.currentUser || state.isNativeOperationActive)) {
-        console.log('[EWB] Hardware sleep gap detected (' + gap + 'ms). Forcing auto-lock.');
-        window.emergencyLockAndLogout('HARDWARE_WAKE_AFTER_SLEEP');
+      if (gap > 3500) {
+        if (state.currentUser || state.isNativeOperationActive) {
+          console.log('[EWB] Hardware sleep gap detected (' + gap + 'ms). Forcing auto-lock.');
+          window.emergencyLockAndLogout('HARDWARE_WAKE_AFTER_SLEEP');
+        } else {
+          if (typeof window.showAuthScreen === 'function') window.showAuthScreen();
+          initStationInfo();
+        }
       }
     }, 1000);
 
@@ -185,6 +198,9 @@
 
     // Initialize Card Reader USB HID Catcher
     setupCardCatcher();
+
+    // Initialize zero-delay touch keypad handler
+    setupTouchKeypad();
   };
 
 
@@ -301,7 +317,7 @@
   function startHeartbeat() {
     stopHeartbeat();
     sendHeartbeat();
-    heartbeatTimer = setInterval(sendHeartbeat, 2500); // Send fast heartbeat every 2.5 seconds
+    heartbeatTimer = setInterval(sendHeartbeat, 4000); // Send heartbeat every 4 seconds (safe margin under 20s timeout)
   }
 
   function stopHeartbeat() {
@@ -476,25 +492,26 @@
           if (stLoc) stLoc.textContent = data.currentStation.location || 'Office';
           stBadge.style.display = 'inline-flex';
         }
+        var snmpErr = data.paperEmpty ? (data.paperEmptyMessage || 'Paper Empty') : (data.errorMessage || (Array.isArray(data.alerts) && data.alerts.length ? data.alerts[0] : ''));
         var errWrap = document.getElementById('stationBadgeErrorWrap');
         var errEl = document.getElementById('stationBadgeError');
         if (errWrap && errEl) {
-          var snmpErr = data.paperEmpty ? (data.paperEmptyMessage || 'Paper Empty') : (data.errorMessage || (Array.isArray(data.alerts) && data.alerts.length ? data.alerts[0] : ''));
-          if (snmpErr) {
-            errEl.textContent = snmpErr;
-            errEl.style.color = '#DC2626';
-          } else {
-            errEl.textContent = 'Ready';
-            errEl.style.color = '#10B981';
-          }
+          errEl.textContent = 'Ready';
+          errEl.style.color = '#10B981';
           errWrap.style.display = 'inline';
         }
         var peBanner = document.getElementById('paperEmptyLoginBanner');
         if (peBanner) {
           if (data.paperEmpty) {
+            peBanner.className = '';
             peBanner.textContent = '\u26A0 ' + (data.paperEmptyMessage || 'Drawer 1 (A4) — Paper Empty');
             peBanner.style.display = 'block';
+          } else if (data.paperLow || (snmpErr && /paper.*low|low.*paper/i.test(snmpErr))) {
+            peBanner.className = 'pc-banner-warn';
+            peBanner.textContent = '\u26A0 ' + (data.paperLowMessage || snmpErr || 'Low Paper — Please Refill Tray');
+            peBanner.style.display = 'block';
           } else {
+            peBanner.className = '';
             peBanner.style.display = 'none';
           }
         }
@@ -783,11 +800,11 @@
       });
     }
 
-    // In PIN mode, dismiss any accidental native keyboard when screen is touched
+    // In PIN mode, dismiss any accidental native keyboard when screen is touched (except Technician Service Entry inputs)
     document.addEventListener('click', function (e) {
       if (state.authMode === 'PIN') {
         var active = document.activeElement;
-        if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) {
+        if (active && active.id !== 'techQuickPart' && active.id !== 'techQuickNotes' && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) {
           try { active.blur(); } catch (err) {}
         }
       }
@@ -795,7 +812,7 @@
     document.addEventListener('touchstart', function (e) {
       if (state.authMode === 'PIN') {
         var active = document.activeElement;
-        if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) {
+        if (active && active.id !== 'techQuickPart' && active.id !== 'techQuickNotes' && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) {
           try { active.blur(); } catch (err) {}
         }
       }
@@ -986,9 +1003,52 @@
     window.addEventListener('keydown', handleCardKey, false);
   }
 
+  var lastKeypadTouchTs = 0;
+
+  function setupTouchKeypad() {
+    var container = document.getElementById('authViewPin');
+    if (!container) return;
+
+    function resolveKeyBtn(target) {
+      while (target && target !== container) {
+        if (target.getAttribute && target.getAttribute('data-key')) return target;
+        target = target.parentNode;
+      }
+      return null;
+    }
+
+    function flashPressed(btn) {
+      if (!btn || !btn.classList) return;
+      btn.classList.add('pc-kbtn-pressed');
+      setTimeout(function () {
+        btn.classList.remove('pc-kbtn-pressed');
+      }, 90);
+    }
+
+    container.addEventListener('touchstart', function (e) {
+      var btn = resolveKeyBtn(e.target);
+      if (!btn) return;
+      if (e.preventDefault) e.preventDefault();
+      lastKeypadTouchTs = Date.now ? Date.now() : new Date().getTime();
+      flashPressed(btn);
+      window.handleKeypad(btn.getAttribute('data-key'));
+    }, false);
+
+    container.addEventListener('click', function (e) {
+      var btn = resolveKeyBtn(e.target);
+      if (!btn) return;
+      var now = Date.now ? Date.now() : new Date().getTime();
+      if (lastKeypadTouchTs && (now - lastKeypadTouchTs < 450)) {
+        return; // Ignore synthetic click right after instant touchstart
+      }
+      flashPressed(btn);
+      window.handleKeypad(btn.getAttribute('data-key'));
+    }, false);
+  }
+
   window.handleKeypad = function (val) {
     if (state.isBusy) return;
-    // Dismiss any accidental native keyboard immediately
+    // Dismiss any accidental native keyboard immediately (only if editable input focused)
     var active = document.activeElement;
     if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) {
       try { active.blur(); } catch (e) {}
@@ -997,6 +1057,10 @@
       state.pinBuffer = '';
       state.pendingCardBadgeId = null;
       updateCardPromptUI();
+    } else if (val === 'BACKSPACE') {
+      if (state.pinBuffer && state.pinBuffer.length > 0) {
+        state.pinBuffer = state.pinBuffer.slice(0, -1);
+      }
     } else if (val === 'ENTER') {
       submitPin();
       return;
@@ -1009,14 +1073,19 @@
   };
 
   function refreshPinDisplay() {
-    var dots = '';
-    for (var i = 0; i < state.pinBuffer.length; i++) {
-      // Pure CSS square dots: zero emoji, zero unicode dependency!
-      dots += '<span class="pc-pin-dot"></span>';
+    if (!pinDisplay) return;
+    var len = state.pinBuffer ? state.pinBuffer.length : 0;
+    var totalSlots = Math.max(4, len);
+    var slotCls = totalSlots > 4 ? 'pc-pin-slot compact' : 'pc-pin-slot';
+    var html = '';
+    for (var i = 0; i < totalSlots; i++) {
+      if (i < len) {
+        html += '<span class="' + slotCls + ' filled"><span class="pc-pin-dot"></span></span>';
+      } else {
+        html += '<span class="' + slotCls + '"><span class="pc-pin-slot-empty"></span></span>';
+      }
     }
-    if (pinDisplay) {
-      pinDisplay.innerHTML = dots || '<span class="pc-pin-placeholder">ENTER PIN</span>';
-    }
+    pinDisplay.innerHTML = html;
   }
 
   function submitPin() {
@@ -1330,18 +1399,32 @@
     window.showQueueScreen();
   };
 
+  function showHardwareLoading(title, sub) {
+    var ov = document.getElementById('hardwareLoadingOverlay');
+    var t = document.getElementById('hardwareLoadingTitle');
+    var s = document.getElementById('hardwareLoadingSub');
+    if (t) t.textContent = title || 'Activating Hardware...';
+    if (s) s.textContent = sub || 'Please wait...';
+    if (ov) ov.style.display = 'flex';
+  }
+  function hideHardwareLoading() {
+    var ov = document.getElementById('hardwareLoadingOverlay');
+    if (ov) ov.style.display = 'none';
+  }
+
   window.openCopyFunction = function () {
     if (state.isBusy) return;
     state.isBusy = true;
     state.isNativeOperationActive = true;
     window.showCopyScreen();
-    showAlert('Activating Photocopier hardware... Please wait.', 'info');
+    showHardwareLoading('Activating Photocopier Hardware', 'Please wait...');
 
     unlockDeviceTarget('COPY', function (success, data) {
       state.isBusy = false;
+      hideHardwareLoading();
       if (success) {
         state.isNativeOperationActive = true;
-        state.inactivitySeconds = (data && data.walkupSetupTimeoutSecs) || state.timings.walkupSetupTimeout || 45;
+        state.inactivitySeconds = (data && data.walkupSetupTimeoutSecs) || state.timings.walkupSetupTimeout || 15;
         updateTimerText();
         window.showCopyScreen();
         showAlert('✅ Copy Ready! Switching automatically (or press [HOME] for instant access).', 'success');
@@ -1358,13 +1441,14 @@
     state.isBusy = true;
     state.isNativeOperationActive = true;
     window.showUsbPrintScreen();
-    showAlert('Activating USB Direct Print hardware... Please wait.', 'info');
+    showHardwareLoading('Activating USB Direct Print', 'Please wait...');
 
     unlockDeviceTarget('USB', function (success, data) {
       state.isBusy = false;
+      hideHardwareLoading();
       if (success) {
         state.isNativeOperationActive = true;
-        state.inactivitySeconds = (data && data.walkupSetupTimeoutSecs) || state.timings.walkupSetupTimeout || 45;
+        state.inactivitySeconds = (data && data.walkupSetupTimeoutSecs) || state.timings.walkupSetupTimeout || 15;
         updateTimerText();
         window.showUsbPrintScreen();
         showAlert('✅ USB Print Ready! Switching automatically (or press [HOME] for instant access).', 'success');
@@ -1381,13 +1465,14 @@
     state.isBusy = true;
     state.isNativeOperationActive = true;
     window.showScanScreen();
-    showAlert('Activating Scanner hardware... Please wait.', 'info');
+    showHardwareLoading('Activating Scanner Hardware', 'Please wait...');
 
     unlockDeviceTarget('SCAN', function (success, data) {
       state.isBusy = false;
+      hideHardwareLoading();
       if (success) {
         state.isNativeOperationActive = true;
-        state.inactivitySeconds = (data && data.walkupSetupTimeoutSecs) || state.timings.walkupSetupTimeout || 45;
+        state.inactivitySeconds = (data && data.walkupSetupTimeoutSecs) || state.timings.walkupSetupTimeout || 15;
         updateTimerText();
         window.showScanScreen();
         updateScanStationUI();
@@ -2278,6 +2363,32 @@
           stSel.innerHTML = types.map(function (t) {
             return '<option value="' + esc(t) + '">' + esc(t.replace(/_/g, ' ')) + '</option>';
           }).join('');
+          stSel.value = types[0] || 'REPAIR';
+
+          var btnWrap = document.getElementById('techServiceTypeButtons');
+          if (btnWrap) {
+            var renderTypeBtns = function () {
+              var cur = stSel.value || types[0];
+              var html = '<table style="width:100%; border-collapse:separate; border-spacing:4px;">';
+              for (var ti = 0; ti < types.length; ti++) {
+                if (ti % 3 === 0) html += '<tr>';
+                var tVal = types[ti];
+                var isAct = (tVal === cur);
+                var bg = isAct ? '#1D4ED8' : '#F8FAFC';
+                var fg = isAct ? '#FFFFFF' : '#0F172A';
+                var bd = isAct ? '#1D4ED8' : '#CBD5E1';
+                html += '<td style="width:33.33%;"><button type="button" onclick="window.selectTechServiceType(\'' + esc(tVal) + '\')" style="width:100%; min-height:38px; padding:6px 4px; font-size:11px; font-weight:800; background:' + bg + '; color:' + fg + '; border:1.5px solid ' + bd + '; cursor:pointer;">' + esc(tVal.replace(/_/g, ' ')) + '</button></td>';
+                if (ti % 3 === 2 || ti === types.length - 1) html += '</tr>';
+              }
+              html += '</table>';
+              btnWrap.innerHTML = html;
+            };
+            window.selectTechServiceType = function (val) {
+              stSel.value = val;
+              renderTypeBtns();
+            };
+            renderTypeBtns();
+          }
         }
 
         document.getElementById('modalTechPanel').style.display = 'block';

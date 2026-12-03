@@ -1677,4 +1677,5 @@ body.series-18 #stationStatusStrip #tonerBarFill {
 /* Global 0px sharp corners across entire MFP Touchscreen UI */
 *, *::before, *::after {
   border-radius: 0px !important;
+  transition: none !important;
 }

@@ -158,6 +158,78 @@ public class ScanService {
                 .toList();
     }
 
+    public java.util.Map<String, Object> searchScans(
+            int page,
+            int size,
+            String q,
+            String status,
+            String colorMode,
+            String printerName,
+            java.time.Instant fromTs,
+            java.time.Instant toTs) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.max(5, Math.min(200, size));
+        org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.PageRequest.of(
+                safePage, safeSize,
+                org.springframework.data.domain.Sort.by(org.springframework.data.domain.Sort.Direction.DESC, "completedAt"));
+
+        org.springframework.data.jpa.domain.Specification<ScanJobEntity> spec = (root, query, cb) -> {
+            java.util.List<jakarta.persistence.criteria.Predicate> preds = new java.util.ArrayList<>();
+            if (q != null && !q.isBlank()) {
+                String pat = "%" + q.trim().toLowerCase() + "%";
+                preds.add(cb.or(
+                        cb.like(cb.lower(cb.coalesce(root.get("username"), "")), pat),
+                        cb.like(cb.lower(cb.coalesce(root.get("recipientEmail"), "")), pat),
+                        cb.like(cb.lower(cb.coalesce(root.get("fileName"), "")), pat),
+                        cb.like(cb.lower(cb.coalesce(root.get("subject"), "")), pat),
+                        cb.like(cb.lower(cb.coalesce(root.get("printerName"), "")), pat),
+                        cb.like(cb.lower(cb.coalesce(root.get("printerIp"), "")), pat)
+                ));
+            }
+            if (status != null && !status.isBlank() && !"ALL".equalsIgnoreCase(status)) {
+                preds.add(cb.equal(cb.upper(cb.coalesce(root.get("status"), "")), status.trim().toUpperCase()));
+            }
+            if (colorMode != null && !colorMode.isBlank() && !"ALL".equalsIgnoreCase(colorMode)) {
+                String cm = colorMode.trim().toUpperCase();
+                if ("MONO".equals(cm) || "GRAYSCALE".equals(cm) || "BW".equals(cm)) {
+                    preds.add(cb.or(
+                            cb.like(cb.upper(cb.coalesce(root.get("colorMode"), "")), "%MONO%"),
+                            cb.like(cb.upper(cb.coalesce(root.get("colorMode"), "")), "%GRAY%"),
+                            cb.like(cb.upper(cb.coalesce(root.get("colorMode"), "")), "%B&W%"),
+                            cb.like(cb.upper(cb.coalesce(root.get("colorMode"), "")), "%BLACK%")
+                    ));
+                } else {
+                    preds.add(cb.like(cb.upper(cb.coalesce(root.get("colorMode"), "")), "%" + cm + "%"));
+                }
+            }
+            if (printerName != null && !printerName.isBlank() && !"ALL".equalsIgnoreCase(printerName)) {
+                preds.add(cb.equal(cb.lower(cb.coalesce(root.get("printerName"), "")), printerName.trim().toLowerCase()));
+            }
+            if (fromTs != null) {
+                preds.add(cb.greaterThanOrEqualTo(root.get("completedAt"), fromTs));
+            }
+            if (toTs != null) {
+                preds.add(cb.lessThanOrEqualTo(root.get("completedAt"), toTs));
+            }
+            return cb.and(preds.toArray(new jakarta.persistence.criteria.Predicate[0]));
+        };
+
+        org.springframework.data.domain.Page<ScanJobEntity> resultPage = scanJobRepository.findAll(spec, pageable);
+        List<ScanJobDto> items = resultPage.getContent().stream().map(ScanJobDto::fromEntity).toList();
+        List<String> printers = scanJobRepository.findDistinctPrinterNames();
+        List<String> statuses = scanJobRepository.findDistinctStatuses();
+
+        return java.util.Map.of(
+                "items", items,
+                "page", resultPage.getNumber(),
+                "size", resultPage.getSize(),
+                "totalElements", resultPage.getTotalElements(),
+                "totalPages", Math.max(1, resultPage.getTotalPages()),
+                "printers", printers,
+                "statuses", statuses
+        );
+    }
+
     public List<ScanJobDto> getUserScans(String username) {
         return scanJobRepository.findByUsernameOrderByCompletedAtDesc(username).stream()
                 .map(ScanJobDto::fromEntity)

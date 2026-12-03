@@ -293,7 +293,7 @@ public class ToshibaEwbService {
 
             // Commit Controller with DefaultScreen = EWB (so machine boots directly to EWB, NOT native Home screen)
             // Note: MDS Authentication is kept false because true requires a proprietary Toshiba MDS directory server daemon
-            int autoClearSecs = (systemSettingsService != null) ? systemSettingsService.getWalkupSetupTimeoutSecs() : 45;
+            int autoClearSecs = (systemSettingsService != null) ? systemSettingsService.getWalkupSetupTimeoutSecs() : 15;
             String setUiXml = "<DeviceInformationModel>" +
                     "<Command>" +
                     "<Set>" +

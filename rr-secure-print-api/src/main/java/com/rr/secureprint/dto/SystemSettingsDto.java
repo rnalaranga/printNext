@@ -29,6 +29,8 @@ public class SystemSettingsDto {
     private Boolean smtpUseSsl;
     private Boolean scanToEmailEnabled;
     private String defaultScanSubject;
+    private Double pageRateLkr;
+    private Double colorPageRateLkr;
 
     public SystemSettingsDto() {
     }
@@ -115,4 +117,10 @@ public class SystemSettingsDto {
 
     public String getDefaultScanSubject() { return defaultScanSubject; }
     public void setDefaultScanSubject(String defaultScanSubject) { this.defaultScanSubject = defaultScanSubject; }
+
+    public Double getPageRateLkr() { return pageRateLkr; }
+    public void setPageRateLkr(Double pageRateLkr) { this.pageRateLkr = pageRateLkr; }
+
+    public Double getColorPageRateLkr() { return colorPageRateLkr; }
+    public void setColorPageRateLkr(Double colorPageRateLkr) { this.colorPageRateLkr = colorPageRateLkr; }
 }

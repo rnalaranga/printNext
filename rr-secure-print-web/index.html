@@ -7,7 +7,7 @@
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
   <title>nexPrint - Touch Terminal</title>
-  <link rel="stylesheet" href="/css/ewb-touch.css?v=39">
+  <link rel="stylesheet" href="/css/ewb-touch.css?v=41">
   <style>
     /* ============================================================
        nexPrint - Executive Enterprise MFP Touchscreen System
@@ -221,6 +221,13 @@
       background-color: #ECFDF5 !important;
       border: 1.5px solid #10B981 !important;
       color: #047857 !important;
+    }
+    #paperEmptyLoginBanner.pc-banner-warn {
+      background: #D97706 !important;
+      background: -webkit-linear-gradient(135deg, #D97706 0%, #B45309 100%) !important;
+      background: linear-gradient(135deg, #D97706 0%, #B45309 100%) !important;
+      color: #FFFFFF !important;
+      border: 1px solid rgba(253, 230, 138, 0.45) !important;
     }
     .pc-alert-strip.pc-alert-error {
       display: block !important;
@@ -643,21 +650,22 @@
     .pc-btn-access-home {
       display: inline-flex;
       align-items: center;
-      padding: 9px 20px;
-      background: #0F172A;
-      border: 1.5px solid #334155;
-      color: #FFFFFF !important;
-      border-radius: 20px !important;
-      font-size: 12px;
-      font-weight: 700;
-      letter-spacing: 0.3px;
+      padding: 10px 24px;
+      background: #FFFFFF;
+      border: 1px solid #CBD5E1;
+      border-top: 3px solid #1D4ED8;
+      color: #1E3A8A !important;
+      border-radius: 0 !important;
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: 0.2px;
       cursor: pointer;
-      box-shadow: 0 3px 10px rgba(15, 23, 42, 0.15);
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06);
       transition: all 0.1s ease;
     }
     .pc-btn-access-home:active {
-      background: #1E293B;
-      transform: scale(0.97);
+      background: #EFF6FF;
+      transform: scale(0.98);
     }
 
     /* ============================================================
@@ -904,6 +912,579 @@
     @media (max-width: 900px) {
       .pc-col-hide-sm { display: none !important; }
     }
+
+    /* ============================================================
+       NEXPRINT AUTH SCREEN - CLEAN & SIMPLE ENTERPRISE UI
+       Minimal flat surfaces (no nested box clutter), calm palette,
+       100% pure table + px for 08 (EWB 2.3) & 18/28 (EWB 4.0).
+       ============================================================ */
+    *, *::before, *::after {
+      transition: none !important;
+    }
+    .pc-auth-screen {
+      padding: 0 !important;
+      background: #F8FAFC !important;
+      box-sizing: border-box !important;
+    }
+    .pc-auth-wrapper {
+      max-width: none !important;
+      width: 100% !important;
+      height: 100% !important;
+      margin: 0 !important;
+    }
+    .pc-auth-table {
+      width: 100% !important;
+      height: 100% !important;
+      min-height: 546px !important;
+      table-layout: fixed !important;
+      border-radius: 0 !important;
+      border: none !important;
+      background: transparent !important;
+      box-shadow: none !important;
+      border-collapse: collapse !important;
+    }
+    .pc-col-left {
+      width: 36% !important;
+      padding: 18px 20px !important;
+      vertical-align: middle !important;
+      text-align: center !important;
+      background: #0F172A !important;
+      background: -webkit-linear-gradient(160deg, #0F172A 0%, #1E3A8A 100%) !important;
+      background: linear-gradient(160deg, #0F172A 0%, #1E3A8A 100%) !important;
+      border-right: none !important;
+    }
+    .pc-col-right {
+      width: 64% !important;
+      padding: 10px 18px !important;
+      vertical-align: middle !important;
+      text-align: center !important;
+      background: #F8FAFC !important;
+    }
+    .pc-auth-nav-dock {
+      display: block !important;
+      width: 100% !important;
+      max-width: 300px !important;
+      margin: 0 auto 24px auto !important;
+      padding: 0 !important;
+      background: rgba(15, 23, 42, 0.35) !important;
+      border: 1px solid rgba(147, 197, 253, 0.25) !important;
+      border-radius: 0 !important;
+      box-sizing: border-box !important;
+    }
+    .pc-auth-nav-tbl {
+      width: 100%;
+      border-collapse: collapse;
+    }
+    .pc-auth-nav-tbl td {
+      width: 50%;
+      padding: 0;
+    }
+    .pc-auth-pill {
+      display: block !important;
+      width: 100% !important;
+      height: 40px !important;
+      line-height: 38px !important;
+      min-height: 0 !important;
+      padding: 0 6px !important;
+      font-size: 12px !important;
+      font-weight: 700 !important;
+      letter-spacing: 0.6px !important;
+      text-align: center !important;
+      white-space: nowrap !important;
+      border-radius: 0 !important;
+      background: transparent !important;
+      color: #CBD5E1 !important;
+      border: none !important;
+      border-bottom: 3px solid transparent !important;
+      box-sizing: border-box !important;
+    }
+    .pc-auth-pill.active {
+      background: #2563EB !important;
+      color: #FFFFFF !important;
+      font-weight: 800 !important;
+      border-bottom: 3px solid #93C5FD !important;
+      box-shadow: none !important;
+    }
+    .pc-auth-pill-icon {
+      width: 15px !important;
+      height: 15px !important;
+      margin-right: 5px !important;
+      vertical-align: middle !important;
+    }
+    /* Clean modern contactless card tap area on Left Panel */
+    .pc-rfid-hero-wrap {
+      max-width: 300px;
+      margin: 0 auto 10px auto !important;
+      padding: 6px 6px !important;
+      background: transparent !important;
+      border: none !important;
+      box-shadow: none !important;
+      text-align: center;
+    }
+    .pc-rfid-icon-ring {
+      display: inline-block;
+      padding: 12px;
+      background: #DBEAFE;
+      border: 1px solid rgba(147, 197, 253, 0.45) !important;
+      border-radius: 18px !important;
+      margin: 0 auto 14px auto;
+    }
+    .pc-rfid-hero-img {
+      width: 84px !important;
+      height: 84px !important;
+      max-width: 84px !important;
+      max-height: 84px !important;
+      border-radius: 10px !important;
+      box-shadow: none !important;
+      display: block;
+      margin: 0 !important;
+    }
+    .pc-rfid-title {
+      font-size: 18px !important;
+      font-weight: 800 !important;
+      color: #FFFFFF !important;
+      letter-spacing: 0.6px !important;
+      margin-bottom: 4px !important;
+    }
+    .pc-rfid-sub {
+      font-size: 12px !important;
+      font-weight: 500 !important;
+      color: #64748B !important;
+      text-transform: none !important;
+      letter-spacing: 0 !important;
+      margin-bottom: 12px !important;
+    }
+    .pc-rfid-ready-pill {
+      display: inline-block;
+      padding: 5px 14px;
+      background: #EFF6FF;
+      border: none !important;
+      border-radius: 999px !important;
+      font-size: 11px;
+      font-weight: 700;
+      color: #1D4ED8;
+    }
+    #paperEmptyLoginBanner {
+      max-width: 300px;
+      margin: 12px auto 0 auto !important;
+      padding: 9px 12px !important;
+      font-size: 12px !important;
+      font-weight: 800 !important;
+      text-align: center !important;
+      background: #DC2626 !important;
+      background: -webkit-linear-gradient(135deg, #DC2626 0%, #991B1B 100%) !important;
+      background: linear-gradient(135deg, #DC2626 0%, #991B1B 100%) !important;
+      color: #FFFFFF !important;
+      border: 1px solid rgba(254, 202, 202, 0.4) !important;
+      border-radius: 0 !important;
+    }
+    #paperEmptyLoginBanner.pc-banner-warn {
+      background: #D97706 !important;
+      background: -webkit-linear-gradient(135deg, #D97706 0%, #B45309 100%) !important;
+      background: linear-gradient(135deg, #D97706 0%, #B45309 100%) !important;
+      color: #FFFFFF !important;
+      border: 1px solid rgba(253, 230, 138, 0.45) !important;
+    }
+    .pc-alert-strip.pc-alert-error {
+      background: #DC2626 !important;
+      background: -webkit-linear-gradient(135deg, #DC2626 0%, #991B1B 100%) !important;
+      background: linear-gradient(135deg, #DC2626 0%, #991B1B 100%) !important;
+      color: #FFFFFF !important;
+      border: none !important;
+      border-radius: 0 !important;
+    }
+    .pc-alert-strip.pc-alert-success {
+      background: #16A34A !important;
+      background: -webkit-linear-gradient(135deg, #16A34A 0%, #15803D 100%) !important;
+      background: linear-gradient(135deg, #16A34A 0%, #15803D 100%) !important;
+      color: #FFFFFF !important;
+      border: none !important;
+      border-radius: 0 !important;
+    }
+    .pc-alert-strip.pc-alert-info {
+      background: #2563EB !important;
+      background: -webkit-linear-gradient(135deg, #2563EB 0%, #1E40AF 100%) !important;
+      background: linear-gradient(135deg, #2563EB 0%, #1E40AF 100%) !important;
+      color: #FFFFFF !important;
+      border: none !important;
+      border-radius: 0 !important;
+    }
+    #cardAssociationPrompt {
+      max-width: 300px;
+      margin: 12px auto 0 auto !important;
+      border-radius: 8px !important;
+    }
+
+    /* ---------- RIGHT: Clean Keypad Workspace (No heavy tray border) ---------- */
+    #authViewPin,
+    #authViewUserPass {
+      width: 100% !important;
+    }
+    .pc-keypad-tray {
+      display: inline-block;
+      margin: 0 auto;
+      padding: 0;
+      background: transparent;
+      border: none;
+    }
+    .pc-keypad-tbl {
+      width: auto !important;
+      margin: 0 auto !important;
+      border-collapse: collapse !important;
+    }
+    .pc-keypad-tbl td {
+      width: auto !important;
+      padding: 5px !important;
+      vertical-align: middle !important;
+    }
+    .pc-pin-box {
+      display: block !important;
+      width: 100% !important;
+      height: 52px !important;
+      line-height: 48px !important;
+      margin: 0 !important;
+      text-align: center !important;
+      white-space: nowrap !important;
+      overflow: hidden !important;
+      background: #FFFFFF !important;
+      border: 1.5px solid #CBD5E1 !important;
+      border-radius: 0 !important;
+      box-shadow: none !important;
+      box-sizing: border-box !important;
+    }
+    /* Minimal clean dots instead of noisy mini-boxes */
+    .pc-pin-slot {
+      display: inline-block;
+      width: 28px;
+      height: 28px;
+      line-height: 26px;
+      text-align: center;
+      vertical-align: middle;
+      background: transparent !important;
+      border: none !important;
+      margin: 0 6px;
+      box-sizing: border-box;
+    }
+    .pc-pin-slot.filled {
+      background: transparent !important;
+      border: none !important;
+    }
+    .pc-pin-slot.compact {
+      width: 20px;
+      margin: 0 3px;
+    }
+    .pc-pin-slot-empty {
+      display: inline-block;
+      width: 12px;
+      height: 12px;
+      vertical-align: middle;
+      border-radius: 50% !important;
+      background: transparent;
+      border: 2px solid #CBD5E1;
+      box-sizing: border-box;
+    }
+    .pc-pin-slot .pc-pin-dot {
+      display: inline-block !important;
+      width: 14px !important;
+      height: 14px !important;
+      margin: 0 !important;
+      vertical-align: middle !important;
+      background: #1D4ED8 !important;
+      box-shadow: none !important;
+    }
+
+    /* 1024x600 standard: 84x84 clean white squares + calm action col */
+    .pc-key {
+      display: block !important;
+      width: 84px !important;
+      height: 84px !important;
+      min-width: 84px !important;
+      min-height: 84px !important;
+      padding: 0 !important;
+      font-size: 30px !important;
+      font-weight: 700 !important;
+      line-height: 82px !important;
+      text-align: center !important;
+      color: #0F172A !important;
+      background-color: #FFFFFF !important;
+      border: 1.5px solid #CBD5E1 !important;
+      border-radius: 0 !important;
+      box-shadow: none !important;
+      cursor: pointer;
+      box-sizing: border-box !important;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .pc-key.pc-key-zero {
+      width: 272px !important;
+      min-width: 272px !important;
+    }
+    .pc-key.pc-key-act {
+      width: 104px !important;
+      min-width: 104px !important;
+      font-size: 14.5px !important;
+      font-weight: 800 !important;
+      background-color: #F8FAFC !important;
+    }
+    .pc-key.pc-key-clear {
+      color: #B91C1C !important;
+      background-color: #FEE2E2 !important;
+      border-color: transparent !important;
+    }
+    .pc-key.pc-key-bksp {
+      font-size: 26px !important;
+      line-height: 80px !important;
+      color: #1E293B !important;
+      background-color: #E2E8F0 !important;
+      border-color: transparent !important;
+    }
+    .pc-key.pc-kbtn-pressed,
+    .pc-key:active {
+      color: #1D4ED8 !important;
+      background-color: #EFF6FF !important;
+      border-color: #2563EB !important;
+    }
+    .pc-key.pc-key-clear.pc-kbtn-pressed,
+    .pc-key.pc-key-clear:active {
+      color: #B91C1C !important;
+      background-color: #FEF2F2 !important;
+      border-color: #FCA5A5 !important;
+    }
+    .pc-key.pc-key-bksp.pc-kbtn-pressed,
+    .pc-key.pc-key-bksp:active {
+      color: #0F172A !important;
+      background-color: #E2E8F0 !important;
+    }
+    .pc-pad-login {
+      display: block !important;
+      width: 104px !important;
+      min-width: 104px !important;
+      height: 178px !important;
+      min-height: 178px !important;
+      padding: 0 !important;
+      font-size: 16px !important;
+      font-weight: 800 !important;
+      letter-spacing: 0.4px;
+      line-height: 1.3 !important;
+      text-align: center !important;
+      color: #FFFFFF !important;
+      background: #1E3A8A !important;
+      background: -webkit-linear-gradient(160deg, #1E3A8A 0%, #2563EB 100%) !important;
+      background: linear-gradient(160deg, #1E3A8A 0%, #2563EB 100%) !important;
+      border: none !important;
+      border-radius: 0 !important;
+      box-shadow: none !important;
+      cursor: pointer;
+      box-sizing: border-box !important;
+    }
+    .pc-pad-login.pc-kbtn-pressed,
+    .pc-pad-login:active {
+      background-color: #1D4ED8 !important;
+    }
+
+    /* ---------- Username / password workspace ---------- */
+    #authViewUserPass {
+      width: 100%;
+      max-width: 420px;
+      margin: 0 auto;
+      text-align: left;
+    }
+    #authViewUserPass .pc-keypad-title {
+      margin: 0 0 12px 0 !important;
+      font-size: 12px !important;
+      color: #64748B !important;
+      text-align: left !important;
+    }
+    #authViewUserPass .pc-pin-label {
+      margin: 0 0 5px 0 !important;
+      font-size: 11px !important;
+      color: #475569 !important;
+    }
+    #authViewUserPass .pc-input-touch {
+      width: 100% !important;
+      height: 48px !important;
+      line-height: 46px !important;
+      margin: 0 0 14px 0 !important;
+      padding: 0 14px !important;
+      font-size: 16px !important;
+      border: 1.5px solid #CBD5E1 !important;
+      border-radius: 0 !important;
+      box-shadow: none !important;
+      box-sizing: border-box !important;
+    }
+    #authViewUserPass .pc-input-touch:focus {
+      border-color: #2563EB !important;
+      background: #F8FAFC !important;
+    }
+    .pc-btn-secondary-wide {
+      display: block !important;
+      width: 100% !important;
+      height: 48px !important;
+      min-height: 48px !important;
+      line-height: 46px !important;
+      font-size: 14px !important;
+      font-weight: 700 !important;
+      color: #DC2626 !important;
+      background-color: #F8FAFC !important;
+      border: 1.5px solid #CBD5E1 !important;
+      border-radius: 10px !important;
+      padding: 0 !important;
+    }
+    .pc-btn-primary-wide {
+      display: block !important;
+      width: 100% !important;
+      height: 48px !important;
+      min-height: 48px !important;
+      line-height: 48px !important;
+      font-size: 15px !important;
+      font-weight: 800 !important;
+      color: #FFFFFF !important;
+      background: #1E3A8A !important;
+      background: -webkit-linear-gradient(160deg, #1E3A8A 0%, #2563EB 100%) !important;
+      background: linear-gradient(160deg, #1E3A8A 0%, #2563EB 100%) !important;
+      border: none !important;
+      border-radius: 10px !important;
+      padding: 0 !important;
+    }
+
+    /* ---------- Compact 800x480 panels ---------- */
+    @media (max-height: 520px) {
+      .pc-auth-table { min-height: 100% !important; height: 100% !important; }
+      .pc-auth-screen { padding: 0 !important; }
+      .pc-col-left { padding: 8px 10px !important; }
+      .pc-col-right { padding: 6px 10px !important; }
+      .pc-auth-nav-dock { margin-bottom: 10px !important; }
+      .pc-auth-pill { height: 32px !important; line-height: 30px !important; font-size: 11px !important; }
+      .pc-auth-pill-icon { display: none !important; }
+      .pc-rfid-hero-wrap { padding: 4px !important; margin-bottom: 6px !important; }
+      .pc-rfid-hero-img { width: 58px !important; height: 58px !important; max-width: 58px !important; max-height: 58px !important; margin-bottom: 6px !important; }
+      .pc-rfid-title { font-size: 14px !important; }
+      .pc-rfid-sub { font-size: 10.5px !important; }
+      .pc-keypad-tbl td { padding: 4px !important; }
+      .pc-pin-box { height: 42px !important; line-height: 40px !important; }
+      .pc-pin-slot { width: 22px; height: 22px; line-height: 20px; margin: 0 5px; }
+      .pc-key { width: 64px !important; height: 64px !important; min-width: 64px !important; min-height: 64px !important; line-height: 62px !important; font-size: 24px !important; }
+      .pc-key.pc-key-zero { width: 208px !important; min-width: 208px !important; }
+      .pc-key.pc-key-act { width: 84px !important; min-width: 84px !important; font-size: 12.5px !important; }
+      .pc-key.pc-key-bksp { font-size: 20px !important; line-height: 62px !important; }
+      .pc-pad-login { width: 84px !important; min-width: 84px !important; height: 136px !important; min-height: 136px !important; line-height: 1.25 !important; font-size: 14px !important; }
+    }
+
+    /* ---------- Large 1280x800 panels (28 series high-res) ---------- */
+    @media (min-width: 1150px) and (min-height: 680px) {
+      .pc-auth-table { min-height: 746px !important; }
+      .pc-auth-screen { padding: 14px 20px 50px 20px !important; }
+      .pc-col-left { padding: 24px 26px !important; }
+      .pc-col-right { padding: 16px 24px !important; }
+      .pc-auth-nav-dock { max-width: 360px !important; margin-bottom: 28px !important; }
+      .pc-auth-pill { height: 46px !important; line-height: 44px !important; font-size: 14px !important; }
+      .pc-rfid-hero-img { width: 128px !important; height: 128px !important; max-width: 128px !important; max-height: 128px !important; margin-bottom: 16px !important; }
+      .pc-rfid-title { font-size: 22px !important; }
+      .pc-rfid-sub { font-size: 14px !important; }
+      .pc-keypad-tbl td { padding: 6px !important; }
+      .pc-pin-box { height: 64px !important; line-height: 60px !important; }
+      .pc-pin-slot { width: 34px; height: 34px; line-height: 30px; margin: 0 9px; }
+      .pc-pin-slot .pc-pin-dot { width: 16px !important; height: 16px !important; }
+      .pc-key { width: 114px !important; height: 114px !important; min-width: 114px !important; min-height: 114px !important; line-height: 110px !important; font-size: 40px !important; }
+      .pc-key.pc-key-zero { width: 366px !important; min-width: 366px !important; }
+      .pc-key.pc-key-act { width: 140px !important; min-width: 140px !important; font-size: 18px !important; }
+      .pc-key.pc-key-bksp { font-size: 30px !important; line-height: 110px !important; }
+      .pc-pad-login { width: 140px !important; min-width: 140px !important; height: 240px !important; min-height: 240px !important; line-height: 1.3 !important; font-size: 20px !important; }
+    }
+    /* ---------- Home Menu (#screenMenu) Executive 4-Card Row ---------- */
+    #screenMenu.pc-menu-screen {
+      background: #EFF6FF !important;
+      background: -webkit-linear-gradient(135deg, #F8FAFC 0%, #EFF6FF 60%, #E0E7FF 100%) !important;
+      background: linear-gradient(135deg, #F8FAFC 0%, #EFF6FF 60%, #E0E7FF 100%) !important;
+      padding: 0 24px !important;
+      box-sizing: border-box !important;
+    }
+    #screenMenu .pc-menu-wrapper {
+      display: table !important;
+      width: 100% !important;
+      max-width: 940px !important;
+      height: 100% !important;
+      margin: 0 auto !important;
+    }
+    #screenMenu .pc-menu-center-cell {
+      display: table-cell;
+      vertical-align: middle;
+      text-align: center;
+    }
+    #screenMenu .pc-menu-table {
+      width: 100% !important;
+      height: auto !important;
+      border-collapse: separate !important;
+      border-spacing: 14px !important;
+      table-layout: fixed !important;
+    }
+    #screenMenu .pc-menu-table td {
+      width: 25% !important;
+      height: auto !important;
+      padding: 0 !important;
+      vertical-align: middle !important;
+    }
+    #screenMenu .pc-menu-card {
+      width: 100% !important;
+      height: 230px !important;
+      background: #FFFFFF !important;
+      border: 1px solid #CBD5E1 !important;
+      border-radius: 0 !important;
+      box-shadow: none !important;
+      padding: 20px 12px !important;
+      box-sizing: border-box !important;
+      position: relative !important;
+      text-align: center !important;
+      display: table !important;
+    }
+    #screenMenu .pc-menu-card-inner {
+      display: table-cell;
+      vertical-align: middle;
+      text-align: center;
+    }
+    #screenMenu .pc-menu-card:active {
+      background: #EFF6FF !important;
+      border-color: #2563EB !important;
+    }
+    #screenMenu .pc-menu-card-print { border-top: 4px solid #2563EB !important; }
+    #screenMenu .pc-menu-card-copy  { border-top: 4px solid #1E3A8A !important; }
+    #screenMenu .pc-menu-card-usb   { border-top: 4px solid #0284C7 !important; }
+    #screenMenu .pc-menu-card-scan  { border-top: 4px solid #0F766E !important; }
+    #screenMenu .pc-menu-icon-wrap {
+      width: auto !important;
+      height: auto !important;
+      background: transparent !important;
+      border: none !important;
+      border-radius: 0 !important;
+      box-shadow: none !important;
+      margin: 0 auto 14px auto !important;
+      padding: 0 !important;
+    }
+    #screenMenu .pc-menu-icon {
+      width: 132px !important;
+      height: 132px !important;
+      display: block !important;
+      margin: 0 auto !important;
+    }
+    #screenMenu .pc-menu-card-badge {
+      border-radius: 0 !important;
+      background: #2563EB !important;
+      color: #FFFFFF !important;
+      font-weight: 800 !important;
+      top: 10px !important;
+      right: 10px !important;
+    }
+    #screenMenu .pc-menu-card-title {
+      color: #0F172A !important;
+      font-size: 16.5px !important;
+      font-weight: 800 !important;
+      margin: 0 !important;
+    }
+    @media (max-height: 520px) {
+      #screenMenu.pc-menu-screen { padding: 0 12px !important; }
+      #screenMenu .pc-menu-table { border-spacing: 8px !important; }
+      #screenMenu .pc-menu-card { height: 176px !important; padding: 12px 8px !important; }
+      #screenMenu .pc-menu-card-title { font-size: 14px !important; }
+    }
   </style>
 </head>
 <body>
@@ -964,9 +1545,6 @@
        SCREEN 1: AUTHENTICATION (PaperCut MF Touch Screen Standard)
        ============================================================ -->
   <div id="screenAuth" class="pc-screen pc-auth-screen pc-active">
-    <div id="paperEmptyLoginBanner" style="display:none; background:#FEF2F2; color:#B91C1C; font-size:13px; font-weight:800; text-align:center; padding:8px 14px; border-radius:8px; margin:0 auto 10px auto; max-width:480px; border:1.5px solid #FCA5A5; box-shadow:0 2px 8px rgba(220,38,38,0.12);">
-      &#9888; Drawer 1 (A4) &mdash; Paper Empty
-    </div>
     <div id="stationStatusStrip" style="position:fixed; bottom:8px; right:12px; z-index:50; display:flex; align-items:center; gap:10px; background:rgba(255,255,255,0.94); backdrop-filter:blur(8px); border:1px solid #CBD5E1; border-radius:6px; padding:6px 14px; font-size:12.5px; line-height:1.25; white-space:nowrap;">
       <span id="stationBadgeErrorWrap" style="display:inline; font-weight:700;">
         <span id="stationBadgeError" style="color:#10B981;">Ready</span>
@@ -989,124 +1567,121 @@
     </div>
     <!-- Real-time Hardware I/O Debug Status Bar hidden -->
     <div id="rawKeyDebug" style="display:none;"></div>
-    <button type="button" id="btnTechLoginOpen" onclick="if(window.openTechLoginModal){window.openTechLoginModal();}else{document.getElementById('modalTechLogin').style.display='block';}" style="position:fixed; bottom:8px; left:10px; z-index:2147483000; background:#FFFFFF; border:1px solid #CBD5E1; color:#1E3A8A; font-size:11.5px; font-weight:700; padding:6px 12px; min-height:34px; cursor:pointer;">Technician Login</button>
+    <button type="button" id="btnTechLoginOpen" title="Technician Login" onclick="if(window.openTechLoginModal){window.openTechLoginModal();}else{document.getElementById('modalTechLogin').style.display='block';}" style="position:fixed; bottom:8px; left:10px; z-index:2147483000; background:#1E40AF; border:1px solid rgba(147,197,253,0.45); border-radius:0 !important; color:#FFFFFF; padding:8px 10px; min-height:36px; min-width:36px; cursor:pointer;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="display:block;"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg></button>
 
     <div class="pc-auth-wrapper">
-
-      <!-- Modern Segmented Capsule Dock -->
-      <div class="pc-auth-nav-dock">
-        <button type="button" id="tabAuthPin" class="pc-auth-pill active" onclick="window.switchAuthMode('PIN')">
-          <img src="/img/icon-pin.jpg" class="pc-auth-pill-icon" alt="PIN" onerror="this.style.display='none';">
-          <span>PIN CODE</span>
-        </button>
-        <button type="button" id="tabAuthUserPass" class="pc-auth-pill" onclick="window.switchAuthMode('USER_PASS')">
-          <img src="/img/icon-user.jpg" class="pc-auth-pill-icon" alt="Username" onerror="this.style.display='none';">
-          <span>USERNAME</span>
-        </button>
-      </div>
-
-      <!-- VIEW 1: PIN AUTHENTICATION -->
-      <div id="authViewPin">
-        <table class="pc-auth-table" cellpadding="0" cellspacing="0">
-          <tr>
-            <td class="pc-col-left" valign="top">
-              <!-- RFID / NFC Contactless Tap Hero -->
-              <div class="pc-rfid-hero-wrap">
-                <img src="/img/icon-card-tap.jpg" class="pc-rfid-hero-img" alt="Tap RFID / NFC Card">
-                <div class="pc-rfid-title">TAP EMPLOYEE CARD</div>
-                <div class="pc-rfid-sub">Contactless RFID / NFC Reader</div>
-                <input type="text" id="pcCardCatcher" inputmode="none" readonly tabindex="-1" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
-                       style="position:absolute; opacity:0; pointer-events:none; width:1px; height:1px; left:-9999px; top:-9999px;">
-              </div>
-
-              <!-- Unregistered Card Alert Prompt -->
-              <div id="cardAssociationPrompt" style="display:none; background:#EFF6FF; border:1.5px solid #2563EB; border-radius:8px; padding:7px 10px; margin-bottom:8px; text-align:left;">
-                <table style="width:100%; border-collapse:collapse;" cellpadding="0" cellspacing="0">
-                  <tr>
-                    <td style="font-size:11px; font-weight:800; color:#1D4ED8; text-transform:uppercase;">NEW CARD DETECTED</td>
-                    <td style="text-align:right;">
-                      <a href="javascript:void(0)" onclick="window.cancelCardAssociation()" style="font-size:10px; font-weight:700; color:#EF4444; text-decoration:none;">CANCEL</a>
-                    </td>
-                  </tr>
-                </table>
-                <div style="font-size:10.5px; color:#1E40AF; margin-top:2px;">
-                  ID: <strong id="detectedCardId" style="font-family:monospace; background:#DBEAFE; padding:1px 5px; border-radius:3px;"></strong>
-                </div>
-                <div style="font-size:10px; color:#1D4ED8; font-weight:600; margin-top:2px;">
-                  Enter your PIN below to register this card.
-                </div>
-              </div>
-
-              <div class="pc-pin-label">OR ENTER 4-DIGIT PIN</div>
-              <div id="pinDisplay" class="pc-pin-box">
-                <span class="pc-pin-placeholder">ENTER PIN</span>
-              </div>
-            </td>
-
-            <td class="pc-col-right" valign="top">
-              <div class="pc-keypad-title">NUMERIC TOUCH KEYPAD</div>
-              <table class="pc-keypad-tbl" cellpadding="0" cellspacing="6">
+      <table class="pc-auth-table" cellpadding="0" cellspacing="0">
+        <tr>
+          <!-- LEFT PANEL: Mode Switcher + Tap Employee Card -->
+          <td class="pc-col-left" valign="middle">
+            <div class="pc-auth-nav-dock">
+              <table class="pc-auth-nav-tbl" cellpadding="0" cellspacing="0">
                 <tr>
-                  <td><button type="button" class="pc-kbtn" onclick="window.handleKeypad('1')">1</button></td>
-                  <td><button type="button" class="pc-kbtn" onclick="window.handleKeypad('2')">2</button></td>
-                  <td><button type="button" class="pc-kbtn" onclick="window.handleKeypad('3')">3</button></td>
-                </tr>
-                <tr>
-                  <td><button type="button" class="pc-kbtn" onclick="window.handleKeypad('4')">4</button></td>
-                  <td><button type="button" class="pc-kbtn" onclick="window.handleKeypad('5')">5</button></td>
-                  <td><button type="button" class="pc-kbtn" onclick="window.handleKeypad('6')">6</button></td>
-                </tr>
-                <tr>
-                  <td><button type="button" class="pc-kbtn" onclick="window.handleKeypad('7')">7</button></td>
-                  <td><button type="button" class="pc-kbtn" onclick="window.handleKeypad('8')">8</button></td>
-                  <td><button type="button" class="pc-kbtn" onclick="window.handleKeypad('9')">9</button></td>
-                </tr>
-                <tr>
-                  <td><button type="button" class="pc-kbtn pc-kbtn-clear" onclick="window.handleKeypad('CLEAR')">&#9003; CLR</button></td>
-                  <td><button type="button" class="pc-kbtn" onclick="window.handleKeypad('0')">0</button></td>
-                  <td><button type="button" class="pc-kbtn pc-kbtn-enter" onclick="window.handleKeypad('ENTER')">LOG IN &rarr;</button></td>
+                  <td>
+                    <button type="button" id="tabAuthPin" class="pc-auth-pill active" onclick="window.switchAuthMode('PIN')">PIN</button>
+                  </td>
+                  <td>
+                    <button type="button" id="tabAuthUserPass" class="pc-auth-pill" onclick="window.switchAuthMode('USER_PASS')">Username</button>
+                  </td>
                 </tr>
               </table>
-            </td>
-          </tr>
-        </table>
-      </div>
+            </div>
 
-      <!-- VIEW 2: USERNAME & PASSWORD AUTHENTICATION -->
-      <div id="authViewUserPass" style="display:none;">
-        <table class="pc-auth-table" cellpadding="0" cellspacing="0">
-          <tr>
-            <td class="pc-col-left" valign="top">
-              <div class="pc-rfid-hero-wrap" style="padding-top:16px;">
-                <img src="/img/icon-user.jpg" class="pc-rfid-hero-img" alt="User Account">
-                <div class="pc-rfid-title">USER LOGIN</div>
-                <div class="pc-rfid-sub">Active Directory Credentials</div>
+            <div class="pc-rfid-hero-wrap">
+              <div class="pc-rfid-icon-ring">
+                <img src="/img/icon-card-tap-v3.jpg" class="pc-rfid-hero-img" alt="Tap RFID / NFC Card">
               </div>
-            </td>
+              <div class="pc-rfid-title">NFC / RFID</div>
+              <input type="text" id="pcCardCatcher" inputmode="none" readonly tabindex="-1" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
+                     style="position:absolute; opacity:0; pointer-events:none; width:1px; height:1px; left:-9999px; top:-9999px;">
+            </div>
 
-            <td class="pc-col-right" valign="top">
+            <div id="paperEmptyLoginBanner" style="display:none;">
+              &#9888; Drawer 1 (A4) &mdash; Paper Empty
+            </div>
+
+            <div id="cardAssociationPrompt" style="display:none; background:#EFF6FF; border:1.5px solid #2563EB; padding:7px 10px; text-align:left;">
+              <table style="width:100%; border-collapse:collapse;" cellpadding="0" cellspacing="0">
+                <tr>
+                  <td style="font-size:11px; font-weight:800; color:#1D4ED8; text-transform:uppercase;">NEW CARD DETECTED</td>
+                  <td style="text-align:right;">
+                    <a href="javascript:void(0)" onclick="window.cancelCardAssociation()" style="font-size:10px; font-weight:700; color:#EF4444; text-decoration:none;">CANCEL</a>
+                  </td>
+                </tr>
+              </table>
+              <div style="font-size:10.5px; color:#1E40AF; margin-top:2px;">
+                ID: <strong id="detectedCardId" style="font-family:monospace; background:#DBEAFE; padding:1px 5px;"></strong>
+              </div>
+              <div style="font-size:10px; color:#1D4ED8; font-weight:600; margin-top:2px;">
+                Enter your PIN on the keypad to register this card.
+              </div>
+            </div>
+          </td>
+
+          <!-- RIGHT PANEL: PIN Keypad Workspace OR Username/Password -->
+          <td class="pc-col-right" valign="middle">
+            <!-- PIN entry -->
+            <div id="authViewPin">
+              <div class="pc-keypad-tray">
+                <table id="pinKeypadTable" class="pc-keypad-tbl" cellpadding="0" cellspacing="0">
+                  <tr>
+                    <td colspan="4" style="padding-bottom:6px !important;">
+                      <div id="pinDisplay" class="pc-pin-box">
+                        <span class="pc-pin-slot"><span class="pc-pin-slot-empty"></span></span>
+                        <span class="pc-pin-slot"><span class="pc-pin-slot-empty"></span></span>
+                        <span class="pc-pin-slot"><span class="pc-pin-slot-empty"></span></span>
+                        <span class="pc-pin-slot"><span class="pc-pin-slot-empty"></span></span>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td><button type="button" class="pc-key" data-key="1">1</button></td>
+                    <td><button type="button" class="pc-key" data-key="2">2</button></td>
+                    <td><button type="button" class="pc-key" data-key="3">3</button></td>
+                    <td><button type="button" id="btnPinBackspace" class="pc-key pc-key-act pc-key-bksp" data-key="BACKSPACE" title="Delete last digit"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block; vertical-align:middle;"><path d="M21 4H8l-7 8 7 8h13a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2z"/><line x1="18" y1="9" x2="12" y2="15"/><line x1="12" y1="9" x2="18" y2="15"/></svg></button></td>
+                  </tr>
+                  <tr>
+                    <td><button type="button" class="pc-key" data-key="4">4</button></td>
+                    <td><button type="button" class="pc-key" data-key="5">5</button></td>
+                    <td><button type="button" class="pc-key" data-key="6">6</button></td>
+                    <td><button type="button" class="pc-key pc-key-act pc-key-clear" data-key="CLEAR">CLEAR</button></td>
+                  </tr>
+                  <tr>
+                    <td><button type="button" class="pc-key" data-key="7">7</button></td>
+                    <td><button type="button" class="pc-key" data-key="8">8</button></td>
+                    <td><button type="button" class="pc-key" data-key="9">9</button></td>
+                    <td rowspan="2"><button type="button" class="pc-pad-login" data-key="ENTER">LOG IN</button></td>
+                  </tr>
+                  <tr>
+                    <td colspan="3"><button type="button" class="pc-key pc-key-zero" data-key="0">0</button></td>
+                  </tr>
+                </table>
+              </div>
+            </div>
+
+            <!-- Username & password entry -->
+            <div id="authViewUserPass" style="display:none;">
               <form id="userPassForm" onsubmit="window.submitUserPass(event); return false;">
-                <div class="pc-keypad-title" style="text-align:left; margin-bottom:6px;">ENTER CREDENTIALS</div>
+                <div class="pc-keypad-title">ENTER ACTIVE DIRECTORY CREDENTIALS</div>
                 <div class="pc-pin-label">USERNAME</div>
                 <input type="text" id="inputUsername" class="pc-input-touch" placeholder="Username" autocomplete="off" autocapitalize="none">
                 <div class="pc-pin-label">PASSWORD</div>
                 <input type="password" id="inputPassword" class="pc-input-touch" placeholder="Password" autocomplete="off">
                 <table style="width:100%; border-collapse:collapse; margin-top:4px;" cellpadding="0" cellspacing="0">
                   <tr>
-                    <td style="width:32%; padding-right:6px;">
-                      <button type="button" class="pc-kbtn pc-kbtn-clear" style="width:100%; height:44px;" onclick="window.clearUserPass()">CLR</button>
+                    <td style="width:32%; padding-right:8px;">
+                      <button type="button" class="pc-btn-secondary-wide" onclick="window.clearUserPass()">CLEAR</button>
                     </td>
                     <td style="width:68%;">
-                      <button type="submit" id="btnSubmitUserPass" class="pc-kbtn pc-kbtn-enter" style="width:100%; height:44px; font-weight:800;" onclick="window.submitUserPass(event)">LOG IN &rarr;</button>
+                      <button type="submit" id="btnSubmitUserPass" class="pc-btn-primary-wide" onclick="window.submitUserPass(event)">LOG IN &rarr;</button>
                     </td>
                   </tr>
                 </table>
               </form>
-            </td>
-          </tr>
-        </table>
-      </div>
-
+            </div>
+          </td>
+        </tr>
+      </table>
     </div>
   </div>
 
@@ -1115,74 +1690,65 @@
        ============================================================ -->
   <div id="screenMenu" class="pc-screen pc-menu-screen">
     <div class="pc-menu-wrapper">
-      <div class="pc-menu-title-bar">
-        <h2>Select an Application</h2>
-        <p>Choose an action to proceed on this device</p>
-      </div>
-
-      <!-- 4 Primary Application Cards -->
-      <table class="pc-menu-table" cellpadding="0" cellspacing="0">
+      <div class="pc-menu-center-cell">
+      <!-- 4-Card Executive Row -->
+      <table class="pc-menu-table" cellpadding="0" cellspacing="14">
         <tr>
           <!-- Tile 1: Print Release -->
-          <td style="width:25%;">
+          <td>
             <div class="pc-menu-card pc-menu-card-print" onclick="window.openPrintRelease()" role="button" tabindex="0">
               <div class="pc-menu-card-badge" id="menuPrintBadge">0 Jobs</div>
-              <div class="pc-menu-icon-wrap">
-                <img src="/img/icon-print-release.jpg" class="pc-menu-icon" alt="Print Release" onerror="this.style.display='none'; document.getElementById('menuSvgPrint').style.display='flex';">
-                <div id="menuSvgPrint" class="pc-menu-svg-fallback" style="display:none;">
-                  <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#1D4ED8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V2h12v7"></path><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
+              <div class="pc-menu-card-inner">
+                <div class="pc-menu-icon-wrap">
+                  <img src="/img/icon-print-v2.jpg" class="pc-menu-icon" alt="Print Release" onerror="this.style.display='none'; document.getElementById('menuSvgPrint').style.display='flex';">
+                  <div id="menuSvgPrint" class="pc-menu-svg-fallback" style="display:none;">
+                    <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#1D4ED8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V2h12v7"></path><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
+                  </div>
                 </div>
+                <div class="pc-menu-card-title">Print Release</div>
               </div>
-              <div class="pc-menu-card-title">Print Release</div>
-              <div class="pc-menu-card-sub">Release held print jobs</div>
             </div>
           </td>
 
           <!-- Tile 2: Copy -->
-          <td style="width:25%;">
+          <td>
             <div class="pc-menu-card pc-menu-card-copy" onclick="window.openCopyFunction()" role="button" tabindex="0">
-              <div class="pc-menu-icon-wrap">
-                <img src="/img/icon-copy.jpg" class="pc-menu-icon" alt="Copy" onerror="this.style.display='none'; document.getElementById('menuSvgCopy').style.display='flex';">
-                <div id="menuSvgCopy" class="pc-menu-svg-fallback" style="display:none;">
-                  <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#D97706" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+              <div class="pc-menu-card-inner">
+                <div class="pc-menu-icon-wrap">
+                  <img src="/img/icon-copy-v2.jpg" class="pc-menu-icon" alt="Copy" onerror="this.style.display='none'; document.getElementById('menuSvgCopy').style.display='flex';">
+                  <div id="menuSvgCopy" class="pc-menu-svg-fallback" style="display:none;">
+                    <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#1E3A8A" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                  </div>
                 </div>
+                <div class="pc-menu-card-title">Photocopy</div>
               </div>
-              <div class="pc-menu-card-title">Photocopy</div>
-              <div class="pc-menu-card-sub">Walk-up copy &amp; duplex</div>
             </div>
           </td>
 
           <!-- Tile 3: USB Print -->
-          <td style="width:25%;">
+          <td>
             <div class="pc-menu-card pc-menu-card-usb" onclick="window.openUsbPrintFunction()" role="button" tabindex="0">
-              <div class="pc-menu-icon-wrap">
-                <div id="menuSvgUsb" class="pc-menu-svg-fallback" style="display:flex;">
-                  <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#7C3AED" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                    <rect x="8" y="2" width="8" height="6" rx="1"></rect>
-                    <path d="M6 8h12a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2z"></path>
-                    <line x1="10" y1="5" x2="10" y2="5.01"></line>
-                    <line x1="14" y1="5" x2="14" y2="5.01"></line>
-                    <path d="M12 18v4"></path>
-                    <path d="M9 22h6"></path>
-                  </svg>
+              <div class="pc-menu-card-inner">
+                <div class="pc-menu-icon-wrap">
+                  <img src="/img/icon-usb-v2.jpg" class="pc-menu-icon" alt="USB Print">
                 </div>
+                <div class="pc-menu-card-title">USB Print</div>
               </div>
-              <div class="pc-menu-card-title">USB Print</div>
-              <div class="pc-menu-card-sub">Flash drive direct print</div>
             </div>
           </td>
 
           <!-- Tile 4: Scan -->
-          <td style="width:25%;">
+          <td>
             <div class="pc-menu-card pc-menu-card-scan" onclick="window.openScanFunction()" role="button" tabindex="0">
-              <div class="pc-menu-icon-wrap">
-                <img src="/img/icon-scan.jpg" class="pc-menu-icon" alt="Scan" onerror="this.style.display='none'; document.getElementById('menuSvgScan').style.display='flex';">
-                <div id="menuSvgScan" class="pc-menu-svg-fallback" style="display:none;">
-                  <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path><line x1="7" y1="12" x2="17" y2="12"></line></svg>
+              <div class="pc-menu-card-inner">
+                <div class="pc-menu-icon-wrap">
+                  <img src="/img/icon-scan-v2.jpg" class="pc-menu-icon" alt="Scan" onerror="this.style.display='none'; document.getElementById('menuSvgScan').style.display='flex';">
+                  <div id="menuSvgScan" class="pc-menu-svg-fallback" style="display:none;">
+                    <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#0F766E" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path><line x1="7" y1="12" x2="17" y2="12"></line></svg>
+                  </div>
                 </div>
+                <div class="pc-menu-card-title">Scan to Email</div>
               </div>
-              <div class="pc-menu-card-title">Scan to Email</div>
-              <div class="pc-menu-card-sub">Direct scan to your inbox</div>
             </div>
           </td>
         </tr>
@@ -1207,6 +1773,7 @@
         <span>Scan <strong id="homeMonthScan" style="color:#059669; font-family:monospace;">0</strong></span>
       </div>
     </div>
+  </div>
   </div>
 
   <!-- ============================================================
@@ -1363,6 +1930,21 @@
     </div>
   </div>
 
+  <!-- Hardware Activation Loading Overlay -->
+  <div id="hardwareLoadingOverlay" style="display:none; position:fixed; inset:0; z-index:2147482000; background:rgba(15,23,42,0.45); align-items:center; justify-content:center;">
+    <div style="background:#FFFFFF; border:1px solid #CBD5E1; border-top:4px solid #1D4ED8; border-radius:0; padding:26px 34px; min-width:320px; max-width:420px; text-align:center; box-shadow:0 12px 32px rgba(15,23,42,0.18);">
+      <div style="width:42px; height:42px; margin:0 auto 14px auto; border:4px solid #E2E8F0; border-top-color:#1D4ED8; border-radius:50%; animation:pcHardwareSpin 0.8s linear infinite;"></div>
+      <div id="hardwareLoadingTitle" style="font-size:15px; font-weight:800; color:#0F172A; margin-bottom:4px;">Activating Hardware...</div>
+      <div id="hardwareLoadingSub" style="font-size:12px; font-weight:600; color:#64748B;">Please wait...</div>
+    </div>
+  </div>
+  <style>
+    @keyframes pcHardwareSpin {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+  </style>
+
   <!-- Tray Select Modal (shown when selected drawer is paper empty) -->
   <div id="traySelectModal" class="pc-modal-backdrop" style="display:none;">
     <div class="pc-modal-box" style="max-width:420px; padding:24px; margin:30px auto;">
@@ -1385,7 +1967,7 @@
     </div>
   </div>
 
-  <script src="/js/ewb-app.js?v=20261120_2"></script>
+  <script src="/js/ewb-app.js?v=20261203_10"></script>
 <!-- MODAL: MFP TECHNICIAN LOGIN & QUICK TONER/REPAIR (TOSHIBA EMBEDDED WEBKIT SAFE) -->
 <div id="modalTechLogin" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; z-index:2147483647; background:rgba(15,23,42,0.65); overflow:auto;">
   <div style="background:#FFFFFF; border:2px solid #CBD5E1; padding:20px; width:340px; max-width:90%; margin:60px auto 0 auto;">
@@ -1440,9 +2022,10 @@
             </tr>
           </table>
           <div style="font-size:12px; font-weight:700; color:#334155; margin-bottom:4px;">Service / Part Replacement / Request</div>
-          <select id="techServiceTypeSelect" style="width:100%; height:48px; min-height:48px; padding:10px 12px; font-size:15px; font-weight:700; border:1px solid #CBD5E1; margin-bottom:8px; background:#FFFFFF;"></select>
-          <input type="text" id="techQuickPart" onfocus="window._techActiveField=this; document.getElementById('techOskWrap').style.display='block';" placeholder="Tap to type Part / Service title..." style="width:100%; padding:8px; font-size:13px; border:1px solid #CBD5E1; margin-bottom:6px;">
-          <textarea id="techQuickNotes" rows="2" onfocus="window._techActiveField=this; document.getElementById('techOskWrap').style.display='block';" placeholder="Tap to type Description / Fault details..." style="width:100%; padding:8px; font-size:12.5px; border:1px solid #CBD5E1; margin-bottom:8px;"></textarea>
+          <div id="techServiceTypeButtons" style="max-height:106px; overflow-y:auto; -webkit-overflow-scrolling:touch; border:1px solid #E2E8F0; background:#F8FAFC; padding:3px; margin-bottom:8px;"></div>
+          <select id="techServiceTypeSelect" style="display:none;"></select>
+          <input type="text" id="techQuickPart" placeholder="Tap to type Part / Service title..." style="width:100%; padding:8px; font-size:13px; border:1px solid #CBD5E1; margin-bottom:6px;">
+          <textarea id="techQuickNotes" rows="2" placeholder="Tap to type Description / Fault details..." style="width:100%; padding:8px; font-size:12.5px; border:1px solid #CBD5E1; margin-bottom:8px;"></textarea>
           <table style="width:100%; border-collapse:separate; border-spacing:4px; margin-bottom:6px;">
             <tr>
               <td style="width:50%;"><button type="button" onclick="window.submitQuickTechRepair('COMPLETED')" style="width:100%; padding:10px; background:#1D4ED8; color:#FFFFFF; border:none; font-weight:700; font-size:12.5px;">Log Completed</button></td>

@@ -41,6 +41,24 @@ public class ReportService {
     private com.rr.secureprint.repository.AuditLogRepository auditLogRepository;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private SnmpMonitoringService snmpMonitoringService;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private SystemSettingsService systemSettingsService;
+
+    private double pageRate() {
+        return systemSettingsService != null ? systemSettingsService.getPageRateLkr() : DEFAULT_PAGE_RATE_LKR;
+    }
+
+    private double colorPageRate() {
+        return systemSettingsService != null ? systemSettingsService.getColorPageRateLkr() : DEFAULT_PAGE_RATE_LKR;
+    }
+
+    private double calcCost(long monoPages, long colorPages) {
+        return roundCost(monoPages * pageRate() + colorPages * colorPageRate());
+    }
+
+    private String rateLabel() {
+        return String.format(java.util.Locale.US, "@ LKR %.2f / page", pageRate());
+    }
 
     public ReportService(UserRepository userRepository,
                          PrintJobRepository printJobRepository,
@@ -193,7 +211,7 @@ public class ReportService {
         long totalCopy = users.stream().mapToLong(UserEntity::getCopyCount).sum();
         long totalScan = users.stream().mapToLong(UserEntity::getScanCount).sum();
         long totalVolume = totalPrint + totalCopy;
-        double totalCost = roundCost(totalVolume * DEFAULT_PAGE_RATE_LKR);
+        double totalCost = roundCost(totalVolume * pageRate());
 
         Set<String> departments = new HashSet<>();
         users.forEach(u -> departments.add(u.getDepartment() != null && !u.getDepartment().isBlank() ? u.getDepartment().trim() : "Unassigned"));
@@ -285,7 +303,7 @@ public class ReportService {
             long printP = deptUsers.stream().mapToLong(UserEntity::getPrintCount).sum();
             long copyP = deptUsers.stream().mapToLong(UserEntity::getCopyCount).sum();
             long totalP = printP + copyP;
-            double cost = roundCost(totalP * DEFAULT_PAGE_RATE_LKR);
+            double cost = roundCost(totalP * pageRate());
             double pct = overallTotal > 0 ? roundCost(((double) totalP / overallTotal) * 100.0) : 0.0;
 
             List<String> assignedPrinters = allPrinters.stream()
@@ -334,7 +352,7 @@ public class ReportService {
             long printP = ccUsers.stream().mapToLong(UserEntity::getPrintCount).sum();
             long copyP = ccUsers.stream().mapToLong(UserEntity::getCopyCount).sum();
             long totalP = printP + copyP;
-            double cost = roundCost(totalP * DEFAULT_PAGE_RATE_LKR);
+            double cost = roundCost(totalP * pageRate());
             double pct = overallTotal > 0 ? roundCost(((double) totalP / overallTotal) * 100.0) : 0.0;
 
             String depts = ccUsers.stream()
@@ -406,7 +424,7 @@ public class ReportService {
             long cPages = copyJobs.stream().filter(c -> (c.getPrinter() != null && c.getPrinter().getId().equals(p.getId())) || (c.getPrinterIp() != null && c.getPrinterIp().equals(p.getIpAddress()))).mapToLong(CopyJobEntity::getPages).sum();
 
             long totalP = pPages + cPages;
-            double cost = roundCost(totalP * DEFAULT_PAGE_RATE_LKR);
+            double cost = roundCost(totalP * pageRate());
             double pct = fleetTotalPages > 0 ? roundCost(((double) totalP / fleetTotalPages) * 100.0) : 0.0;
 
             list.add(new PrinterReportDto(
@@ -497,7 +515,7 @@ public class ReportService {
                 }
 
                 int p = j.getPageCount() * Math.max(1, j.getCopies());
-                double cost = roundCost(p * DEFAULT_PAGE_RATE_LKR);
+                double cost = roundCost(p * pageRate());
 
                 list.add(new TransactionReportDto(
                         "PRINT-" + (j.getJobNumber() != null ? j.getJobNumber() : j.getId().toString().substring(0, 8)),
@@ -547,7 +565,7 @@ public class ReportService {
                 }
 
                 int p = c.getPages();
-                double cost = roundCost(p * DEFAULT_PAGE_RATE_LKR);
+                double cost = roundCost(p * pageRate());
 
                 list.add(new TransactionReportDto(
                         "COPY-" + (c.getId() != null ? c.getId() : "LOG"),
@@ -845,7 +863,7 @@ public class ReportService {
     private UserSummaryDto mapUserToDto(UserEntity u) {
         String dept = (u.getDepartment() != null && !u.getDepartment().isBlank()) ? u.getDepartment().trim() : "Operations";
         String cc = (u.getExternalAttribute3() != null && !u.getExternalAttribute3().isBlank()) ? u.getExternalAttribute3().trim() : "General";
-        double cost = roundCost(u.getTotalPages() * DEFAULT_PAGE_RATE_LKR);
+        double cost = roundCost(u.getTotalPages() * pageRate());
 
         return new UserSummaryDto(
                 u.getId(),
@@ -914,11 +932,17 @@ public class ReportService {
     }
 
     public Map<String, Object> generateHubReport(String reportType, String from, String to) {
-        return generateHubReport(reportType, from, to, null, null);
+        return generateHubReport(reportType, from, to, null, null, null, null);
     }
 
     public Map<String, Object> generateHubReport(String reportType, String from, String to,
                                                  String departmentFilter, String printerFilter) {
+        return generateHubReport(reportType, from, to, departmentFilter, printerFilter, null, null);
+    }
+
+    public Map<String, Object> generateHubReport(String reportType, String from, String to,
+                                                 String departmentFilter, String printerFilter,
+                                                 String costCenterFilter, String userFilter) {
         String code = "RPT-00";
         String category = "General";
         String title = reportType;
@@ -934,56 +958,59 @@ public class ReportService {
         List<UserEntity> users = userRepository.findAll();
         List<PrinterEntity> printers = printerRepository.findAll();
 
+        Map<String, UserEntity> userByName = new HashMap<>();
+        for (UserEntity u : users) {
+            if (u.getUsername() != null) userByName.put(u.getUsername().trim().toLowerCase(), u);
+        }
+        Map<String, PrinterEntity> printerByIp = new HashMap<>();
+        for (PrinterEntity p : printers) {
+            if (p.getIpAddress() != null) printerByIp.put(p.getIpAddress().trim(), p);
+        }
+
         List<PrintJob> allPrintJobs = printJobRepository.findAll();
         List<CopyJobEntity> allCopyJobs = copyJobRepository.findAll();
         List<ScanJobEntity> allScanJobs = scanJobRepository.findAll();
 
         List<PrintJob> filteredPrint = allPrintJobs.stream().filter(j -> {
             Instant t = j.getReleasedAt() != null ? j.getReleasedAt() : j.getSubmittedAt();
-            if (fromInst != null && (t == null || t.isBefore(fromInst))) return false;
-            if (toInst != null && (t == null || t.isAfter(toInst))) return false;
-            if (departmentFilter != null && !departmentFilter.isBlank() && !"ALL".equalsIgnoreCase(departmentFilter)) {
-                String dept = (j.getUser() != null && j.getUser().getDepartment() != null) ? j.getUser().getDepartment() : "Operations";
-                if (!dept.equalsIgnoreCase(departmentFilter.trim())) return false;
-            }
-            if (printerFilter != null && !printerFilter.isBlank() && !"ALL".equalsIgnoreCase(printerFilter)) {
-                String pName = j.getTargetPrinter() != null ? j.getTargetPrinter().getName() : "";
-                String pIp = j.getTargetPrinter() != null ? j.getTargetPrinter().getIpAddress() : "";
-                if (!pName.equalsIgnoreCase(printerFilter.trim()) && !pIp.equalsIgnoreCase(printerFilter.trim())) return false;
-            }
-            return true;
+            UserEntity u = j.getUser() != null ? j.getUser() : userByName.get(nvl(j.getUsername()).trim().toLowerCase());
+            String uname = u != null ? nvl(u.getUsername()) : nvl(j.getUsername());
+            String dept = (u != null && u.getDepartment() != null && !u.getDepartment().isBlank()) ? u.getDepartment() : "Operations";
+            String cc = (u != null && u.getExternalAttribute3() != null && !u.getExternalAttribute3().isBlank()) ? u.getExternalAttribute3() : "General";
+            PrinterEntity p = j.getTargetPrinter();
+            return matchesHubFilters(t, fromInst, toInst, dept, cc, uname,
+                    p != null ? nvl(p.getName()) : "", p != null ? nvl(p.getIpAddress()) : "", p != null ? nvl(p.getPrinterCode()) : "",
+                    departmentFilter, costCenterFilter, userFilter, printerFilter);
         }).toList();
 
         List<CopyJobEntity> filteredCopy = allCopyJobs.stream().filter(c -> {
             Instant t = c.getCompletedAt() != null ? c.getCompletedAt() : c.getCreatedAt();
-            if (fromInst != null && (t == null || t.isBefore(fromInst))) return false;
-            if (toInst != null && (t == null || t.isAfter(toInst))) return false;
-            if (departmentFilter != null && !departmentFilter.isBlank() && !"ALL".equalsIgnoreCase(departmentFilter)) {
-                String dept = (c.getUser() != null && c.getUser().getDepartment() != null) ? c.getUser().getDepartment() : "Operations";
-                if (!dept.equalsIgnoreCase(departmentFilter.trim())) return false;
-            }
-            if (printerFilter != null && !printerFilter.isBlank() && !"ALL".equalsIgnoreCase(printerFilter)) {
-                String pName = c.getPrinterName() != null ? c.getPrinterName() : (c.getPrinter() != null ? c.getPrinter().getName() : "");
-                String pIp = c.getPrinterIp() != null ? c.getPrinterIp() : (c.getPrinter() != null ? c.getPrinter().getIpAddress() : "");
-                if (!pName.equalsIgnoreCase(printerFilter.trim()) && !pIp.equalsIgnoreCase(printerFilter.trim())) return false;
-            }
-            return true;
+            String rawU = c.getUser() != null ? nvl(c.getUser().getUsername()) : nvl(c.getUsername());
+            UserEntity u = c.getUser() != null ? c.getUser() : userByName.get(rawU.trim().toLowerCase());
+            String uname = u != null ? nvl(u.getUsername()) : rawU;
+            String dept = (u != null && u.getDepartment() != null && !u.getDepartment().isBlank()) ? u.getDepartment() : "Operations";
+            String cc = (u != null && u.getExternalAttribute3() != null && !u.getExternalAttribute3().isBlank()) ? u.getExternalAttribute3() : "General";
+            String pIp = c.getPrinterIp() != null ? c.getPrinterIp() : (c.getPrinter() != null ? nvl(c.getPrinter().getIpAddress()) : "");
+            PrinterEntity p = c.getPrinter() != null ? c.getPrinter() : printerByIp.get(pIp.trim());
+            String pName = c.getPrinterName() != null ? c.getPrinterName() : (p != null ? nvl(p.getName()) : "");
+            String pCode = p != null ? nvl(p.getPrinterCode()) : "";
+            return matchesHubFilters(t, fromInst, toInst, dept, cc, uname, pName, pIp, pCode,
+                    departmentFilter, costCenterFilter, userFilter, printerFilter);
         }).toList();
 
         List<ScanJobEntity> filteredScan = allScanJobs.stream().filter(s -> {
             Instant t = s.getCompletedAt() != null ? s.getCompletedAt() : s.getCreatedAt();
-            if (fromInst != null && (t == null || t.isBefore(fromInst))) return false;
-            if (toInst != null && (t == null || t.isAfter(toInst))) return false;
-            if (departmentFilter != null && !departmentFilter.isBlank() && !"ALL".equalsIgnoreCase(departmentFilter)) {
-                String dept = (s.getUser() != null && s.getUser().getDepartment() != null) ? s.getUser().getDepartment() : "Operations";
-                if (!dept.equalsIgnoreCase(departmentFilter.trim())) return false;
-            }
-            if (printerFilter != null && !printerFilter.isBlank() && !"ALL".equalsIgnoreCase(printerFilter)) {
-                String pName = s.getPrinterName() != null ? s.getPrinterName() : (s.getPrinter() != null ? s.getPrinter().getName() : "");
-                String pIp = s.getPrinterIp() != null ? s.getPrinterIp() : (s.getPrinter() != null ? s.getPrinter().getIpAddress() : "");
-                if (!pName.equalsIgnoreCase(printerFilter.trim()) && !pIp.equalsIgnoreCase(printerFilter.trim())) return false;
-            }
-            return true;
+            String rawU = s.getUser() != null ? nvl(s.getUser().getUsername()) : nvl(s.getUsername());
+            UserEntity u = s.getUser() != null ? s.getUser() : userByName.get(rawU.trim().toLowerCase());
+            String uname = u != null ? nvl(u.getUsername()) : rawU;
+            String dept = (u != null && u.getDepartment() != null && !u.getDepartment().isBlank()) ? u.getDepartment() : "Operations";
+            String cc = (u != null && u.getExternalAttribute3() != null && !u.getExternalAttribute3().isBlank()) ? u.getExternalAttribute3() : "General";
+            String pIp = s.getPrinterIp() != null ? s.getPrinterIp() : (s.getPrinter() != null ? nvl(s.getPrinter().getIpAddress()) : "");
+            PrinterEntity p = s.getPrinter() != null ? s.getPrinter() : printerByIp.get(pIp.trim());
+            String pName = s.getPrinterName() != null ? s.getPrinterName() : (p != null ? nvl(p.getName()) : "");
+            String pCode = p != null ? nvl(p.getPrinterCode()) : "";
+            return matchesHubFilters(t, fromInst, toInst, dept, cc, uname, pName, pIp, pCode,
+                    departmentFilter, costCenterFilter, userFilter, printerFilter);
         }).toList();
 
         switch (reportType) {
@@ -1006,7 +1033,7 @@ public class ReportService {
                         kpi("Active Users", list.size(), "Directory accounts"),
                         kpi("Total Prints + Copies", sumT, "Print: " + sumP + " | Copy: " + sumC),
                         kpi("Digital Scans", sumS, "Scan-to-Email docs"),
-                        kpi("Est. Cost (LKR)", roundCost(sumCost), "@ LKR 3.00 / page")
+                        kpi("Est. Cost (LKR)", roundCost(sumCost), rateLabel())
                 );
                 footer = List.of("TOTAL (" + list.size() + " Users)", "", "", "", sumP, sumC, sumS, sumT, roundCost(sumCost), "");
             }
@@ -1181,7 +1208,7 @@ public class ReportService {
                 long sDev = 0, sOn = 0, sPJ = 0, sPP = 0, sCJ = 0, sCP = 0, sTP = 0;
                 for (Map.Entry<String, long[]> e : serMap.entrySet()) {
                     long[] a = e.getValue();
-                    double c = roundCost(a[6] * DEFAULT_PAGE_RATE_LKR);
+                    double c = roundCost(a[6] * pageRate());
                     sDev += a[0]; sOn += a[1]; sPJ += a[2]; sPP += a[3]; sCJ += a[4]; sCP += a[5]; sTP += a[6];
                     rows.add(List.of(e.getKey(), a[0], a[1], a[2], a[3], a[4], a[5], a[6], c));
                 }
@@ -1189,9 +1216,9 @@ public class ReportService {
                         kpi("Hardware Series", rows.size(), "Active generations"),
                         kpi("Online / Total", sOn + " / " + sDev, "Fleet readiness"),
                         kpi("Total Pages", sTP, "Print + Copy"),
-                        kpi("Est. Cost (LKR)", roundCost(sTP * DEFAULT_PAGE_RATE_LKR), "Across all series")
+                        kpi("Est. Cost (LKR)", roundCost(sTP * pageRate()), "Across all series")
                 );
-                footer = List.of("TOTAL", sDev, sOn, sPJ, sPP, sCJ, sCP, sTP, roundCost(sTP * DEFAULT_PAGE_RATE_LKR));
+                footer = List.of("TOTAL", sDev, sOn, sPJ, sPP, sCJ, sCP, sTP, roundCost(sTP * pageRate()));
             }
             case "toner-forecast" -> {
                 code = "RPT-09";
@@ -1294,15 +1321,15 @@ public class ReportService {
                 }
                 long totJ = a4Jobs + a3Jobs;
                 long totP = a4Pages + a3Pages;
-                rows.add(List.of("A4 / Standard (1x)", a4Jobs, a4Pages, totP > 0 ? roundCost((a4Pages * 100.0) / totP) : 0.0, roundCost(a4Pages * DEFAULT_PAGE_RATE_LKR)));
-                rows.add(List.of("A3 / Large Format (2x)", a3Jobs, a3Pages, totP > 0 ? roundCost((a3Pages * 100.0) / totP) : 0.0, roundCost(a3Pages * DEFAULT_PAGE_RATE_LKR)));
+                rows.add(List.of("A4 / Standard (1x)", a4Jobs, a4Pages, totP > 0 ? roundCost((a4Pages * 100.0) / totP) : 0.0, roundCost(a4Pages * pageRate())));
+                rows.add(List.of("A3 / Large Format (2x)", a3Jobs, a3Pages, totP > 0 ? roundCost((a3Pages * 100.0) / totP) : 0.0, roundCost(a3Pages * pageRate())));
                 kpis = List.of(
                         kpi("Total Jobs", totJ, "Print + Copy"),
                         kpi("A4 / Standard Pages", a4Pages, a4Jobs + " jobs"),
                         kpi("A3 Pages (2x)", a3Pages, a3Jobs + " jobs"),
-                        kpi("Est. Cost (LKR)", roundCost(totP * DEFAULT_PAGE_RATE_LKR), "Weighted billing")
+                        kpi("Est. Cost (LKR)", roundCost(totP * pageRate()), "Weighted billing")
                 );
-                footer = List.of("TOTAL", totJ, totP, 100.0, roundCost(totP * DEFAULT_PAGE_RATE_LKR));
+                footer = List.of("TOTAL", totJ, totP, 100.0, roundCost(totP * pageRate()));
             }
             case "duplex-ratio" -> {
                 code = "RPT-12";
@@ -1346,15 +1373,15 @@ public class ReportService {
                 long totMono = pMono + cMono;
                 long totCol = pCol + cCol;
                 long tot = totMono + totCol;
-                rows.add(List.of("Monochrome (B&W)", pMono, cMono, totMono, tot > 0 ? roundCost((totMono * 100.0) / tot) : 0.0, roundCost(totMono * DEFAULT_PAGE_RATE_LKR)));
-                rows.add(List.of("Full Color", pCol, cCol, totCol, tot > 0 ? roundCost((totCol * 100.0) / tot) : 0.0, roundCost(totCol * DEFAULT_PAGE_RATE_LKR)));
+                rows.add(List.of("Monochrome (B&W)", pMono, cMono, totMono, tot > 0 ? roundCost((totMono * 100.0) / tot) : 0.0, roundCost(totMono * pageRate())));
+                rows.add(List.of("Full Color", pCol, cCol, totCol, tot > 0 ? roundCost((totCol * 100.0) / tot) : 0.0, roundCost(totCol * colorPageRate())));
                 kpis = List.of(
                         kpi("Mono Pages", totMono, (tot > 0 ? roundCost((totMono * 100.0) / tot) : 0.0) + "% of fleet"),
                         kpi("Color Pages", totCol, (tot > 0 ? roundCost((totCol * 100.0) / tot) : 0.0) + "% of fleet"),
                         kpi("Total Volume", tot, "Print + Copy"),
-                        kpi("Est. Cost (LKR)", roundCost(tot * DEFAULT_PAGE_RATE_LKR), "Combined baseline")
+                        kpi("Est. Cost (LKR)", roundCost(tot * pageRate()), "Combined baseline")
                 );
-                footer = List.of("TOTAL", pMono + pCol, cMono + cCol, tot, 100.0, roundCost(tot * DEFAULT_PAGE_RATE_LKR));
+                footer = List.of("TOTAL", pMono + pCol, cMono + cCol, tot, 100.0, roundCost(tot * pageRate()));
             }
             case "waste-expired" -> {
                 code = "RPT-14";
@@ -1370,16 +1397,16 @@ public class ReportService {
                         int p = j.getPageCount() * Math.max(1, j.getCopies());
                         savedPages += p;
                         rows.add(List.of(fmtTs(j.getSubmittedAt()), nvl(j.getUsername()), nvl(j.getDocumentName()),
-                                p, roundCost(p * DEFAULT_PAGE_RATE_LKR), nvl(j.getErrorMessage())));
+                                p, roundCost(p * pageRate()), nvl(j.getErrorMessage())));
                     }
                 }
                 kpis = List.of(
                         kpi("Expired Jobs", rows.size(), "Never printed & purged"),
                         kpi("Pages Saved", savedPages, "Zero paper wasted"),
-                        kpi("Cost Avoided (LKR)", roundCost(savedPages * DEFAULT_PAGE_RATE_LKR), "Toner & paper savings"),
+                        kpi("Cost Avoided (LKR)", roundCost(savedPages * pageRate()), "Toner & paper savings"),
                         kpi("Trees Conserved", BigDecimal.valueOf(savedPages / 8333.0).setScale(3, RoundingMode.HALF_UP), "ESG conservation")
                 );
-                footer = List.of("TOTAL (" + rows.size() + " Jobs)", "", "", savedPages, roundCost(savedPages * DEFAULT_PAGE_RATE_LKR), "");
+                footer = List.of("TOTAL (" + rows.size() + " Jobs)", "", "", savedPages, roundCost(savedPages * pageRate()), "");
             }
             case "user-cancelled" -> {
                 code = "RPT-15";
@@ -1394,16 +1421,16 @@ public class ReportService {
                         int p = j.getPageCount() * Math.max(1, j.getCopies());
                         cancelledPages += p;
                         rows.add(List.of(fmtTs(j.getSubmittedAt()), nvl(j.getUsername()), nvl(j.getDocumentName()),
-                                p, roundCost(p * DEFAULT_PAGE_RATE_LKR), "CANCELLED"));
+                                p, roundCost(p * pageRate()), "CANCELLED"));
                     }
                 }
                 kpis = List.of(
                         kpi("Cancelled Jobs", rows.size(), "Deleted at terminal"),
                         kpi("Pages Avoided", cancelledPages, "Mistaken prints stopped"),
-                        kpi("Savings (LKR)", roundCost(cancelledPages * DEFAULT_PAGE_RATE_LKR), "@ LKR 3.00 / page"),
+                        kpi("Savings (LKR)", roundCost(cancelledPages * pageRate()), rateLabel()),
                         kpi("Status", "Tracked", "Full user accountability")
                 );
-                footer = List.of("TOTAL (" + rows.size() + " Jobs)", "", "", cancelledPages, roundCost(cancelledPages * DEFAULT_PAGE_RATE_LKR), "");
+                footer = List.of("TOTAL (" + rows.size() + " Jobs)", "", "", cancelledPages, roundCost(cancelledPages * pageRate()), "");
             }
             case "daily-trend" -> {
                 code = "RPT-16";
@@ -1429,15 +1456,15 @@ public class ReportService {
                     long[] a = e.getValue();
                     long t = a[0] + a[1];
                     sP += a[0]; sC += a[1]; sS += a[2]; sT += t;
-                    rows.add(List.of(e.getKey(), a[0], a[1], a[2], t, roundCost(t * DEFAULT_PAGE_RATE_LKR)));
+                    rows.add(List.of(e.getKey(), a[0], a[1], a[2], t, roundCost(t * pageRate())));
                 }
                 kpis = List.of(
                         kpi("Active Days", rows.size(), "Days with activity"),
                         kpi("Avg Daily Volume", rows.isEmpty() ? 0 : Math.round((double) sT / rows.size()), "Pages / day"),
                         kpi("Total Prints + Copies", sT, "Scans: " + sS),
-                        kpi("Est. Cost (LKR)", roundCost(sT * DEFAULT_PAGE_RATE_LKR), "Filtered period")
+                        kpi("Est. Cost (LKR)", roundCost(sT * pageRate()), "Filtered period")
                 );
-                footer = List.of("TOTAL (" + rows.size() + " Days)", sP, sC, sS, sT, roundCost(sT * DEFAULT_PAGE_RATE_LKR));
+                footer = List.of("TOTAL (" + rows.size() + " Days)", sP, sC, sS, sT, roundCost(sT * pageRate()));
             }
             case "monthly-summary" -> {
                 code = "RPT-17";
@@ -1463,15 +1490,15 @@ public class ReportService {
                     long[] a = e.getValue();
                     long t = a[0] + a[1];
                     sP += a[0]; sC += a[1]; sS += a[2]; sT += t;
-                    rows.add(List.of(e.getKey(), a[0], a[1], a[2], t, roundCost(t * DEFAULT_PAGE_RATE_LKR)));
+                    rows.add(List.of(e.getKey(), a[0], a[1], a[2], t, roundCost(t * pageRate())));
                 }
                 kpis = List.of(
                         kpi("Months Covered", rows.size(), "YYYY-MM periods"),
                         kpi("Total Prints", sP, "Pages"),
                         kpi("Total Copies", sC, "Pages"),
-                        kpi("Est. Cost (LKR)", roundCost(sT * DEFAULT_PAGE_RATE_LKR), "Executive total")
+                        kpi("Est. Cost (LKR)", roundCost(sT * pageRate()), "Executive total")
                 );
-                footer = List.of("TOTAL (" + rows.size() + " Months)", sP, sC, sS, sT, roundCost(sT * DEFAULT_PAGE_RATE_LKR));
+                footer = List.of("TOTAL (" + rows.size() + " Months)", sP, sC, sS, sT, roundCost(sT * pageRate()));
             }
             case "peak-hours" -> {
                 code = "RPT-18";
@@ -1622,15 +1649,244 @@ public class ReportService {
                     long[] a = e.getValue();
                     long tot = a[1] + a[3];
                     sPJ += a[0]; sPP += a[1]; sCJ += a[2]; sCP += a[3]; sSC += a[4]; sTP += tot;
-                    rows.add(List.of(m[0], m[1], m[2], m[3], a[0], a[1], a[2], a[3], a[4], tot, roundCost(tot * DEFAULT_PAGE_RATE_LKR)));
+                    rows.add(List.of(m[0], m[1], m[2], m[3], a[0], a[1], a[2], a[3], a[4], tot, roundCost(tot * pageRate())));
                 }
                 kpis = List.of(
                         kpi("User-Printer Pairs", rows.size(), "Active combinations"),
                         kpi("Total Print Pages", sPP, sPJ + " print jobs"),
                         kpi("Total Copy Pages", sCP, sCJ + " copy jobs"),
-                        kpi("Est. Cost (LKR)", roundCost(sTP * DEFAULT_PAGE_RATE_LKR), sTP + " total pages")
+                        kpi("Est. Cost (LKR)", roundCost(sTP * pageRate()), sTP + " total pages")
                 );
-                footer = List.of("TOTAL (" + rows.size() + " Pairs)", "", "", "", sPJ, sPP, sCJ, sCP, sSC, sTP, roundCost(sTP * DEFAULT_PAGE_RATE_LKR));
+                footer = List.of("TOTAL (" + rows.size() + " Pairs)", "", "", "", sPJ, sPP, sCJ, sCP, sSC, sTP, roundCost(sTP * pageRate()));
+            }
+            case "copy-user-summary" -> {
+                code = "RPT-22";
+                category = "Copy Counter Accounting";
+                title = "Copy Counter Report — By User";
+                description = "Walk-up photocopy volume, mono/color split, fleet share %, and billing per user.";
+                columns = List.of("Username", "Display Name", "Department", "Cost Center", "Copy Jobs", "Mono Copies", "Color Copies", "Total Copy Pages", "Copy Share %", "Est. Copy Cost (LKR)", "Last Copy (ISO)");
+                long totalFleetCopy = filteredCopy.stream().mapToLong(CopyJobEntity::getPages).sum();
+                Map<String, long[]> map = new LinkedHashMap<>();
+                Map<String, String[]> meta = new LinkedHashMap<>();
+                Map<String, Instant> lastTs = new HashMap<>();
+                for (CopyJobEntity c : filteredCopy) {
+                    if (c.getPages() <= 0) continue;
+                    String rawU = c.getUser() != null ? nvl(c.getUser().getUsername()) : nvl(c.getUsername());
+                    if (rawU.isBlank()) rawU = "walkup";
+                    UserEntity u = c.getUser() != null ? c.getUser() : userByName.get(rawU.trim().toLowerCase());
+                    String uname = u != null ? nvl(u.getUsername()) : rawU;
+                    String key = uname.toLowerCase();
+                    String disp = u != null && u.getDisplayName() != null && !u.getDisplayName().isBlank() ? u.getDisplayName() : uname;
+                    String dept = (u != null && u.getDepartment() != null && !u.getDepartment().isBlank()) ? u.getDepartment() : "Operations";
+                    String cc = (u != null && u.getExternalAttribute3() != null && !u.getExternalAttribute3().isBlank()) ? u.getExternalAttribute3() : "General";
+                    meta.putIfAbsent(key, new String[]{uname, disp, dept, cc});
+                    long[] a = map.computeIfAbsent(key, k -> new long[4]);
+                    int pgs = Math.max(0, c.getPages());
+                    int col = Math.max(0, c.getColorPages());
+                    int mono = c.getMonoPages() > 0 ? c.getMonoPages() : Math.max(0, pgs - col);
+                    a[0]++; a[1] += mono; a[2] += col; a[3] += pgs;
+                    Instant t = c.getCompletedAt() != null ? c.getCompletedAt() : c.getCreatedAt();
+                    if (t != null && (!lastTs.containsKey(key) || t.isAfter(lastTs.get(key)))) lastTs.put(key, t);
+                }
+                long sJobs = 0, sMono = 0, sCol = 0, sTot = 0;
+                List<Map.Entry<String, long[]>> sorted = map.entrySet().stream()
+                        .sorted((e1, e2) -> Long.compare(e2.getValue()[3], e1.getValue()[3])).toList();
+                for (Map.Entry<String, long[]> e : sorted) {
+                    String[] m = meta.get(e.getKey());
+                    long[] a = e.getValue();
+                    double share = totalFleetCopy > 0 ? roundCost((a[3] * 100.0) / totalFleetCopy) : 0.0;
+                    double cost = calcCost(a[1], a[2]);
+                    sJobs += a[0]; sMono += a[1]; sCol += a[2]; sTot += a[3];
+                    rows.add(List.of(m[0], m[1], m[2], m[3], a[0], a[1], a[2], a[3], share, cost, fmtTs(lastTs.get(e.getKey()))));
+                }
+                kpis = List.of(
+                        kpi("Active Copy Users", rows.size(), "With copy activity"),
+                        kpi("Total Copy Jobs", sJobs, "Walk-up sessions"),
+                        kpi("Total Copy Pages", sTot, "Mono: " + sMono + " | Color: " + sCol),
+                        kpi("Est. Copy Cost (LKR)", calcCost(sMono, sCol), rateLabel())
+                );
+                footer = List.of("TOTAL (" + rows.size() + " Users)", "", "", "", sJobs, sMono, sCol, sTot, 100.0, calcCost(sMono, sCol), "");
+            }
+            case "copy-cost-center" -> {
+                code = "RPT-23";
+                category = "Copy Counter Accounting";
+                title = "Copy Counter Report — By Cost Center";
+                description = "Enterprise cost center (extensionAttribute3) photocopy accounting & billing split.";
+                columns = List.of("Cost Center", "Department", "Active Users", "MFPs Used", "Copy Jobs", "Mono Copies", "Color Copies", "Total Copy Pages", "Copy Share %", "Est. Copy Cost (LKR)");
+                long totalFleetCopy = filteredCopy.stream().mapToLong(CopyJobEntity::getPages).sum();
+                Map<String, long[]> map = new LinkedHashMap<>();
+                Map<String, String> ccDept = new HashMap<>();
+                Map<String, Set<String>> ccUsers = new HashMap<>();
+                Map<String, Set<String>> ccPrinters = new HashMap<>();
+                for (CopyJobEntity c : filteredCopy) {
+                    if (c.getPages() <= 0) continue;
+                    String rawU = c.getUser() != null ? nvl(c.getUser().getUsername()) : nvl(c.getUsername());
+                    UserEntity u = c.getUser() != null ? c.getUser() : userByName.get(rawU.trim().toLowerCase());
+                    String uname = u != null ? nvl(u.getUsername()) : (rawU.isBlank() ? "walkup" : rawU);
+                    String dept = (u != null && u.getDepartment() != null && !u.getDepartment().isBlank()) ? u.getDepartment() : "Operations";
+                    String cc = (u != null && u.getExternalAttribute3() != null && !u.getExternalAttribute3().isBlank()) ? u.getExternalAttribute3().trim() : "General";
+                    ccDept.putIfAbsent(cc, dept);
+                    ccUsers.computeIfAbsent(cc, k -> new HashSet<>()).add(uname.toLowerCase());
+                    String pKey = c.getPrinterIp() != null ? c.getPrinterIp() : (c.getPrinter() != null ? nvl(c.getPrinter().getIpAddress()) : "MFP");
+                    ccPrinters.computeIfAbsent(cc, k -> new HashSet<>()).add(pKey);
+                    long[] a = map.computeIfAbsent(cc, k -> new long[4]);
+                    int pgs = Math.max(0, c.getPages());
+                    int col = Math.max(0, c.getColorPages());
+                    int mono = c.getMonoPages() > 0 ? c.getMonoPages() : Math.max(0, pgs - col);
+                    a[0]++; a[1] += mono; a[2] += col; a[3] += pgs;
+                }
+                long sJobs = 0, sMono = 0, sCol = 0, sTot = 0;
+                List<Map.Entry<String, long[]>> sorted = map.entrySet().stream()
+                        .sorted((e1, e2) -> Long.compare(e2.getValue()[3], e1.getValue()[3])).toList();
+                for (Map.Entry<String, long[]> e : sorted) {
+                    String cc = e.getKey();
+                    long[] a = e.getValue();
+                    int uCnt = ccUsers.getOrDefault(cc, Collections.emptySet()).size();
+                    int pCnt = ccPrinters.getOrDefault(cc, Collections.emptySet()).size();
+                    double share = totalFleetCopy > 0 ? roundCost((a[3] * 100.0) / totalFleetCopy) : 0.0;
+                    double cost = calcCost(a[1], a[2]);
+                    sJobs += a[0]; sMono += a[1]; sCol += a[2]; sTot += a[3];
+                    rows.add(List.of(cc, ccDept.getOrDefault(cc, "Operations"), uCnt, pCnt, a[0], a[1], a[2], a[3], share, cost));
+                }
+                kpis = List.of(
+                        kpi("Cost Centers", rows.size(), "With copy allocation"),
+                        kpi("Total Copy Jobs", sJobs, "Walk-up copies"),
+                        kpi("Total Copy Pages", sTot, "Mono: " + sMono + " | Color: " + sCol),
+                        kpi("Est. Copy Cost (LKR)", calcCost(sMono, sCol), rateLabel())
+                );
+                footer = List.of("TOTAL (" + rows.size() + " Cost Centers)", "", "", "", sJobs, sMono, sCol, sTot, 100.0, calcCost(sMono, sCol));
+            }
+            case "copy-printer-summary" -> {
+                code = "RPT-24";
+                category = "Copy Counter Accounting";
+                title = "Copy Counter Report — By MFP / Printer";
+                description = "Hardware-level photocopy meter totals, mono/color breakdown, and counter reset tracking per Toshiba MFP.";
+                columns = List.of("Printer Code", "Printer Name", "IP Address", "Model", "Series", "Department", "Copy Jobs", "Mono Copies", "Color Copies", "Total Copy Pages", "Copy Share %", "Est. Copy Cost (LKR)", "Reset Offset", "Last Reset (ISO)");
+                long totalFleetCopy = filteredCopy.stream().mapToLong(CopyJobEntity::getPages).sum();
+                Map<String, long[]> byIp = new LinkedHashMap<>();
+                for (PrinterEntity p : printers) {
+                    if ("VIRTUAL-QUEUE".equalsIgnoreCase(p.getPrinterCode())) continue;
+                    String pDept = (p.getDepartment() != null && !p.getDepartment().isBlank()) ? p.getDepartment() : "Operations";
+                    if (departmentFilter != null && !departmentFilter.isBlank() && !"ALL".equalsIgnoreCase(departmentFilter)
+                            && !pDept.equalsIgnoreCase(departmentFilter.trim())) continue;
+                    if (printerFilter != null && !printerFilter.isBlank() && !"ALL".equalsIgnoreCase(printerFilter)
+                            && !nvl(p.getName()).equalsIgnoreCase(printerFilter.trim())
+                            && !nvl(p.getIpAddress()).equalsIgnoreCase(printerFilter.trim())
+                            && !nvl(p.getPrinterCode()).equalsIgnoreCase(printerFilter.trim())) continue;
+                    if (p.getIpAddress() != null && !p.getIpAddress().isBlank()) {
+                        byIp.put(p.getIpAddress().trim(), new long[4]);
+                    }
+                }
+                Map<String, String> extraNames = new HashMap<>();
+                for (CopyJobEntity c : filteredCopy) {
+                    if (c.getPages() <= 0) continue;
+                    String ip = c.getPrinterIp() != null ? c.getPrinterIp().trim()
+                            : (c.getPrinter() != null && c.getPrinter().getIpAddress() != null ? c.getPrinter().getIpAddress().trim() : "unknown");
+                    if (c.getPrinterName() != null) extraNames.putIfAbsent(ip, c.getPrinterName());
+                    long[] a = byIp.computeIfAbsent(ip, k -> new long[4]);
+                    int pgs = Math.max(0, c.getPages());
+                    int col = Math.max(0, c.getColorPages());
+                    int mono = c.getMonoPages() > 0 ? c.getMonoPages() : Math.max(0, pgs - col);
+                    a[0]++; a[1] += mono; a[2] += col; a[3] += pgs;
+                }
+                long sJobs = 0, sMono = 0, sCol = 0, sTot = 0;
+                List<Map.Entry<String, long[]>> sorted = byIp.entrySet().stream()
+                        .sorted((e1, e2) -> Long.compare(e2.getValue()[3], e1.getValue()[3])).toList();
+                for (Map.Entry<String, long[]> e : sorted) {
+                    String ip = e.getKey();
+                    PrinterEntity p = printerByIp.get(ip);
+                    long[] a = e.getValue();
+                    double share = totalFleetCopy > 0 ? roundCost((a[3] * 100.0) / totalFleetCopy) : 0.0;
+                    double cost = calcCost(a[1], a[2]);
+                    sJobs += a[0]; sMono += a[1]; sCol += a[2]; sTot += a[3];
+                    rows.add(List.of(
+                            p != null ? nvl(p.getPrinterCode()) : "MFP",
+                            p != null ? nvl(p.getName()) : extraNames.getOrDefault(ip, "MFP (" + ip + ")"),
+                            ip,
+                            p != null ? nvl(p.getModel()) : "-",
+                            p != null ? nvl(p.getSeriesName()) : "-",
+                            p != null && p.getDepartment() != null ? p.getDepartment() : "Operations",
+                            a[0], a[1], a[2], a[3], share, cost,
+                            p != null ? p.getCounterOffsetPages() : 0L,
+                            p != null && p.getCounterResetAt() != null ? fmtTs(p.getCounterResetAt()) : "-"
+                    ));
+                }
+                kpis = List.of(
+                        kpi("Physical MFPs", rows.size(), "Hardware devices"),
+                        kpi("Total Copy Jobs", sJobs, "Across fleet"),
+                        kpi("Total Copy Pages", sTot, "Mono: " + sMono + " | Color: " + sCol),
+                        kpi("Est. Copy Cost (LKR)", calcCost(sMono, sCol), rateLabel())
+                );
+                footer = List.of("TOTAL (" + rows.size() + " MFPs)", "", "", "", "", "", sJobs, sMono, sCol, sTot, 100.0, calcCost(sMono, sCol), "", "");
+            }
+            case "copy-user-printer-matrix" -> {
+                code = "RPT-25";
+                category = "Copy Counter Accounting";
+                title = "Copy Counter Matrix — User x Cost Center x MFP";
+                description = "Multi-dimensional SAP ALV breakdown showing every user and cost center's copy meter per Toshiba MFP.";
+                columns = List.of("Username", "Display Name", "Department", "Cost Center", "Printer Code", "Printer Name", "Printer IP", "Copy Jobs", "Mono Copies", "Color Copies", "Total Copy Pages", "Est. Copy Cost (LKR)");
+                Map<String, long[]> mat = new LinkedHashMap<>();
+                Map<String, String[]> meta = new LinkedHashMap<>();
+                for (CopyJobEntity c : filteredCopy) {
+                    if (c.getPages() <= 0) continue;
+                    String rawU = c.getUser() != null ? nvl(c.getUser().getUsername()) : nvl(c.getUsername());
+                    if (rawU.isBlank()) rawU = "walkup";
+                    UserEntity u = c.getUser() != null ? c.getUser() : userByName.get(rawU.trim().toLowerCase());
+                    String uname = u != null ? nvl(u.getUsername()) : rawU;
+                    String disp = u != null && u.getDisplayName() != null && !u.getDisplayName().isBlank() ? u.getDisplayName() : uname;
+                    String dept = (u != null && u.getDepartment() != null && !u.getDepartment().isBlank()) ? u.getDepartment() : "Operations";
+                    String cc = (u != null && u.getExternalAttribute3() != null && !u.getExternalAttribute3().isBlank()) ? u.getExternalAttribute3() : "General";
+                    String pIp = c.getPrinterIp() != null ? c.getPrinterIp().trim() : (c.getPrinter() != null ? nvl(c.getPrinter().getIpAddress()) : "-");
+                    PrinterEntity p = c.getPrinter() != null ? c.getPrinter() : printerByIp.get(pIp);
+                    String pCode = p != null ? nvl(p.getPrinterCode()) : "MFP";
+                    String pName = c.getPrinterName() != null ? c.getPrinterName() : (p != null ? nvl(p.getName()) : "Toshiba MFP");
+                    String key = uname.toLowerCase() + "|" + cc + "|" + pIp;
+                    meta.putIfAbsent(key, new String[]{uname, disp, dept, cc, pCode, pName, pIp});
+                    long[] a = mat.computeIfAbsent(key, k -> new long[4]);
+                    int pgs = Math.max(0, c.getPages());
+                    int col = Math.max(0, c.getColorPages());
+                    int mono = c.getMonoPages() > 0 ? c.getMonoPages() : Math.max(0, pgs - col);
+                    a[0]++; a[1] += mono; a[2] += col; a[3] += pgs;
+                }
+                long sJobs = 0, sMono = 0, sCol = 0, sTot = 0;
+                List<Map.Entry<String, long[]>> sorted = mat.entrySet().stream()
+                        .sorted((e1, e2) -> Long.compare(e2.getValue()[3], e1.getValue()[3])).toList();
+                for (Map.Entry<String, long[]> e : sorted) {
+                    String[] m = meta.get(e.getKey());
+                    long[] a = e.getValue();
+                    sJobs += a[0]; sMono += a[1]; sCol += a[2]; sTot += a[3];
+                    rows.add(List.of(m[0], m[1], m[2], m[3], m[4], m[5], m[6], a[0], a[1], a[2], a[3], calcCost(a[1], a[2])));
+                }
+                kpis = List.of(
+                        kpi("User x MFP Pairs", rows.size(), "Active combinations"),
+                        kpi("Total Copy Jobs", sJobs, "Walk-up copies"),
+                        kpi("Total Copy Pages", sTot, "Mono: " + sMono + " | Color: " + sCol),
+                        kpi("Est. Copy Cost (LKR)", calcCost(sMono, sCol), rateLabel())
+                );
+                footer = List.of("TOTAL (" + rows.size() + " Rows)", "", "", "", "", "", "", sJobs, sMono, sCol, sTot, calcCost(sMono, sCol));
+            }
+            case "cost-center-summary" -> {
+                code = "RPT-26";
+                category = "Users & Cost Centers";
+                title = "Cost Center Allocation (Print & Copy)";
+                description = "Full organizational cost center billing breakdown across Print and Copy workloads.";
+                columns = List.of("Cost Center", "Departments", "Users", "Print Pages", "Copy Pages", "Total Pages", "Fleet Share %", "Est. Cost (LKR)");
+                List<CostCenterReportDto> ccs = getCostCenterReports();
+                long sU = 0, sP = 0, sC = 0, sT = 0;
+                double sCost = 0;
+                for (CostCenterReportDto cc : ccs) {
+                    if (costCenterFilter != null && !costCenterFilter.isBlank() && !"ALL".equalsIgnoreCase(costCenterFilter)
+                            && !cc.costCenter().equalsIgnoreCase(costCenterFilter.trim())) continue;
+                    sU += cc.userCount(); sP += cc.printPages(); sC += cc.copyPages(); sT += cc.totalPages(); sCost += cc.estimatedCostLkr();
+                    rows.add(List.of(cc.costCenter(), cc.departments(), cc.userCount(), cc.printPages(), cc.copyPages(), cc.totalPages(), cc.percentOfTotal(), cc.estimatedCostLkr()));
+                }
+                kpis = List.of(
+                        kpi("Cost Centers", rows.size(), "extensionAttribute3"),
+                        kpi("Print Pages", sP, "Pull print releases"),
+                        kpi("Copy Pages", sC, "Walk-up photocopies"),
+                        kpi("Est. Cost (LKR)", roundCost(sCost), sT + " combined pages")
+                );
+                footer = List.of("TOTAL (" + rows.size() + " Cost Centers)", "", sU, sP, sC, sT, 100.0, roundCost(sCost));
             }
             default -> {
                 title = "Unknown Report";
@@ -1667,6 +1923,17 @@ public class ReportService {
                     u.setScanCount(0L);
                     userRepository.save(u);
                     usersReset++;
+                }
+            }
+            for (PrintJob j : printJobRepository.findAll()) {
+                if (tgt.equalsIgnoreCase(nvl(j.getUsername())) && j.getPageCount() != 0) {
+                    j.setPageCount(0); printJobRepository.save(j); jobsZeroed++;
+                }
+            }
+            for (CopyJobEntity c : copyJobRepository.findAll()) {
+                String u = c.getUser() != null ? nvl(c.getUser().getUsername()) : nvl(c.getUsername());
+                if (tgt.equalsIgnoreCase(u) && c.getPages() != 0) {
+                    c.setPages(0); c.setMonoPages(0); c.setColorPages(0); copyJobRepository.save(c); jobsZeroed++;
                 }
             }
         } else if ("DEPARTMENT".equals(sc) && !tgt.isBlank()) {
@@ -1738,17 +2005,50 @@ public class ReportService {
         String from = req.get("from") != null ? String.valueOf(req.get("from")) : "";
         String to = req.get("to") != null ? String.valueOf(req.get("to")) : "";
         String dept = req.get("department") != null ? String.valueOf(req.get("department")) : "";
+        String costCenter = req.get("costCenter") != null ? String.valueOf(req.get("costCenter")) : "";
         String printer = req.get("printer") != null ? String.valueOf(req.get("printer")) : "";
+        String user = req.get("user") != null ? String.valueOf(req.get("user")) : "";
         String reportId = switch (groupBy) {
+            case "COPY_USER" -> "copy-user-summary";
+            case "COPY_COST_CENTER" -> "copy-cost-center";
+            case "COPY_PRINTER" -> "copy-printer-summary";
+            case "COPY_USER_PRINTER" -> "copy-user-printer-matrix";
+            case "COST_CENTER" -> "cost-center-summary";
             case "USER" -> "user-summary";
             case "PRINTER" -> "printer-utilization";
             case "DEPARTMENT" -> "department-summary";
             default -> "user-printer-matrix";
         };
-        Map<String, Object> out = generateHubReport(reportId, from, to, dept, printer);
-        out.put("code", "CUSTOM");
-        out.put("category", "Custom Report Builder");
+        Map<String, Object> out = generateHubReport(reportId, from, to, dept, printer, costCenter, user);
+        if (!out.containsKey("code") || "RPT-00".equals(out.get("code"))) {
+            out.put("code", "CUSTOM");
+        }
+        out.put("category", "SAP ALV Custom Report Builder");
         return out;
+    }
+
+    private boolean matchesHubFilters(Instant t, Instant fromInst, Instant toInst,
+                                      String dept, String costCenter, String username,
+                                      String pName, String pIp, String pCode,
+                                      String deptFilter, String ccFilter, String userFilter, String printerFilter) {
+        if (fromInst != null && (t == null || t.isBefore(fromInst))) return false;
+        if (toInst != null && (t == null || t.isAfter(toInst))) return false;
+        if (deptFilter != null && !deptFilter.isBlank() && !"ALL".equalsIgnoreCase(deptFilter)) {
+            if (!nvl(dept).toLowerCase().contains(deptFilter.trim().toLowerCase())) return false;
+        }
+        if (ccFilter != null && !ccFilter.isBlank() && !"ALL".equalsIgnoreCase(ccFilter)) {
+            if (!nvl(costCenter).toLowerCase().contains(ccFilter.trim().toLowerCase())) return false;
+        }
+        if (userFilter != null && !userFilter.isBlank() && !"ALL".equalsIgnoreCase(userFilter)) {
+            if (!nvl(username).toLowerCase().contains(userFilter.trim().toLowerCase())) return false;
+        }
+        if (printerFilter != null && !printerFilter.isBlank() && !"ALL".equalsIgnoreCase(printerFilter)) {
+            String pf = printerFilter.trim().toLowerCase();
+            if (!nvl(pName).toLowerCase().contains(pf) && !nvl(pIp).toLowerCase().contains(pf) && !nvl(pCode).toLowerCase().contains(pf)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private String nvl(String s) {

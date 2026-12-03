@@ -13,6 +13,7 @@ import com.rr.secureprint.repository.PrinterRepository;
 import com.rr.secureprint.repository.ScanJobRepository;
 import com.rr.secureprint.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -38,6 +39,10 @@ import java.util.regex.Pattern;
 @Service
 public class CopyTrackingService {
 
+    @Autowired
+    @Lazy
+    private AuthService authService;
+
     private static final Logger LOGGER = Logger.getLogger(CopyTrackingService.class.getName());
     private static final Duration TIMEOUT = Duration.ofSeconds(6);
 
@@ -56,7 +61,7 @@ public class CopyTrackingService {
     private final java.util.Map<String, Instant> lastWalkUpActivityByIp = new java.util.concurrent.ConcurrentHashMap<>();
 
     public int getWalkupSetupTimeoutSecs() {
-        return systemSettingsService != null ? systemSettingsService.getWalkupSetupTimeoutSecs() : 45;
+        return systemSettingsService != null ? systemSettingsService.getWalkupSetupTimeoutSecs() : 15;
     }
 
     public int getPostJobLockDelaySecs() {
@@ -357,6 +362,9 @@ public class CopyTrackingService {
         if (active != null) {
             TerminalSession closed = new TerminalSession(active.username(), active.loginTime(), Instant.now());
             addToHistory(cleanIp, closed);
+            if (authService != null) {
+                authService.clearActiveUserSession(active.username());
+            }
             LOGGER.info("[TERMINAL SESSION] User '" + active.username() + "' logged out from IP " + cleanIp + " (Session recorded for job reconciliation)");
         }
 
@@ -933,17 +941,16 @@ public class CopyTrackingService {
                 } catch (Exception ignored) {}
             }
 
-            // Skip already recorded jobs immediately to prevent duplicate attribution overhead
-            if (recordNumber != null && !recordNumber.isBlank()) {
-                String scanFileName = "TOSHIBA-SCAN-" + recordNumber + ".pdf";
-                String usbChecksum = "USB-" + printer.getIpAddress() + "-" + recordNumber;
-                if (copyJobRepository.existsByPrinterIpAndPrinterJobId(printer.getIpAddress(), recordNumber)
-                        || (printJobRepository != null && printJobRepository.existsByChecksumSha256(usbChecksum))
-                        || (scanJobRepository != null && (scanJobRepository.existsByPrinterIpAndFileName(printer.getIpAddress(), recordNumber)
-                                || scanJobRepository.existsByPrinterIpAndFileName(printer.getIpAddress(), scanFileName)))) {
-                    continue;
-                }
+            // Build a collision-proof job key combining RecordNumber + CompletedTime so clearing MFP logs never skips new jobs
+            String uniqueJobKey = (recordNumber != null && !recordNumber.isBlank())
+                    ? (recordNumber.trim() + (completedTimeStr != null && !completedTimeStr.isBlank() ? "_" + completedTimeStr.trim() : ""))
+                    : null;
+            if (uniqueJobKey != null && uniqueJobKey.length() > 50) {
+                uniqueJobKey = uniqueJobKey.substring(0, 50);
             }
+
+            LOGGER.info("[DEVICE POLL RAW] ip=" + printer.getIpAddress() + ", type=" + jobType + ", rec=" + recordNumber
+                    + ", time=" + completedTimeStr + ", pages=" + validPages + ", sets=" + sets + ", user=" + rawUser);
 
             // If rawUser contains a file extension (.pdf, .doc, etc.), Toshiba logged the USB file name as the username!
             if (rawUser != null && (rawUser.toLowerCase().endsWith(".pdf") || rawUser.toLowerCase().endsWith(".doc")
@@ -978,8 +985,8 @@ public class CopyTrackingService {
                 }
             }
 
-            if (jobType != null && "Copy".equalsIgnoreCase(jobType.trim())) {
-                CopyJobEntity cj = recordCopyJob(effectiveUser, printer.getIpAddress(), printer.getName(), totalPages, 0, totalPages, recordNumber, completedAt);
+            if (jobType != null && jobType.toLowerCase().contains("copy")) {
+                CopyJobEntity cj = recordCopyJob(effectiveUser, printer.getIpAddress(), printer.getName(), totalPages, 0, totalPages, uniqueJobKey, completedAt);
                 if (cj != null) {
                     copyCount++;
                     TerminalSession activeSession = activeTerminalUsers.get(printer.getIpAddress());
@@ -990,7 +997,7 @@ public class CopyTrackingService {
                 }
             } else if ((jobType != null && (jobType.toLowerCase().contains("scan") || jobType.toLowerCase().contains("email") || jobType.toLowerCase().contains("efiling")))
                     || recordXml.contains("<Scan>") || recordXml.contains("ScanJobType")) {
-                ScanJobEntity sj = recordNativeScanJob(effectiveUser, printer.getIpAddress(), printer.getName(), totalPages, colorMode, docName, destination, recordNumber, completedAt);
+                ScanJobEntity sj = recordNativeScanJob(effectiveUser, printer.getIpAddress(), printer.getName(), totalPages, colorMode, docName, destination, uniqueJobKey, completedAt);
                 if (sj != null) {
                     scanCount++;
                     TerminalSession activeSession = activeTerminalUsers.get(printer.getIpAddress());
@@ -1004,7 +1011,7 @@ public class CopyTrackingService {
                     || jobType.equalsIgnoreCase("StorageMediaPrint")
                     || jobType.toLowerCase().contains("directprint")
                     || jobType.toLowerCase().contains("usb"))) {
-                PrintJob pj = recordUsbPrintJob(effectiveUser, printer.getIpAddress(), printer.getName(), totalPages, docName, recordNumber, completedAt);
+                PrintJob pj = recordUsbPrintJob(effectiveUser, printer.getIpAddress(), printer.getName(), totalPages, docName, uniqueJobKey, completedAt);
                 if (pj != null) {
                     usbCount++;
                     TerminalSession activeSession = activeTerminalUsers.get(printer.getIpAddress());
@@ -1054,6 +1061,67 @@ public class CopyTrackingService {
         return copyJobRepository.findTop50ByOrderByCompletedAtDesc().stream()
                 .map(CopyJobDto::fromEntity)
                 .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> searchCopyJobs(
+            int page,
+            int size,
+            String q,
+            String username,
+            String printerName,
+            String colorMode,
+            Instant fromTs,
+            Instant toTs) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.max(5, Math.min(200, size));
+        org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.PageRequest.of(
+                safePage, safeSize,
+                org.springframework.data.domain.Sort.by(org.springframework.data.domain.Sort.Direction.DESC, "completedAt"));
+
+        org.springframework.data.jpa.domain.Specification<CopyJobEntity> spec = (root, query, cb) -> {
+            List<jakarta.persistence.criteria.Predicate> preds = new ArrayList<>();
+            if (q != null && !q.isBlank()) {
+                String pat = "%" + q.trim().toLowerCase() + "%";
+                preds.add(cb.or(
+                        cb.like(cb.lower(cb.coalesce(root.get("username"), "")), pat),
+                        cb.like(cb.lower(cb.coalesce(root.get("printerName"), "")), pat),
+                        cb.like(cb.lower(cb.coalesce(root.get("printerIp"), "")), pat),
+                        cb.like(cb.lower(cb.coalesce(root.get("printerJobId"), "")), pat)
+                ));
+            }
+            if (username != null && !username.isBlank()) {
+                preds.add(cb.like(cb.lower(cb.coalesce(root.get("username"), "")), "%" + username.trim().toLowerCase() + "%"));
+            }
+            if (printerName != null && !printerName.isBlank() && !"ALL".equalsIgnoreCase(printerName)) {
+                preds.add(cb.equal(cb.lower(cb.coalesce(root.get("printerName"), "")), printerName.trim().toLowerCase()));
+            }
+            if ("COLOR".equalsIgnoreCase(colorMode)) {
+                preds.add(cb.greaterThan(root.get("colorPages"), 0));
+            } else if ("MONO".equalsIgnoreCase(colorMode)) {
+                preds.add(cb.greaterThan(root.get("monoPages"), 0));
+            }
+            if (fromTs != null) {
+                preds.add(cb.greaterThanOrEqualTo(root.get("completedAt"), fromTs));
+            }
+            if (toTs != null) {
+                preds.add(cb.lessThanOrEqualTo(root.get("completedAt"), toTs));
+            }
+            return cb.and(preds.toArray(new jakarta.persistence.criteria.Predicate[0]));
+        };
+
+        org.springframework.data.domain.Page<CopyJobEntity> resultPage = copyJobRepository.findAll(spec, pageable);
+        List<CopyJobDto> items = resultPage.getContent().stream().map(CopyJobDto::fromEntity).toList();
+        List<String> printers = copyJobRepository.findDistinctPrinterNames();
+
+        return Map.of(
+                "items", items,
+                "page", resultPage.getNumber(),
+                "size", resultPage.getSize(),
+                "totalElements", resultPage.getTotalElements(),
+                "totalPages", Math.max(1, resultPage.getTotalPages()),
+                "printers", printers
+        );
     }
 
     @Transactional(readOnly = true)

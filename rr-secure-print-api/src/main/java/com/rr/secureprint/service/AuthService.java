@@ -245,5 +245,12 @@ public class AuthService {
         return request.getRemoteAddr();
     }
 
+    /** Clears the single-MFP concurrent login lock for a user (e.g. on hardware sleep or auto-lock). */
+    public void clearActiveUserSession(String username) {
+        if (username != null && !username.isBlank()) {
+            activeUserSessions.remove(username.trim().toLowerCase());
+        }
+    }
+
     private record RateLimitTracker(int failedCount, long lastAttemptEpoch) {}
 }

@@ -743,6 +743,7 @@
         </div>
         <div style="display:flex; gap:10px; align-items:center;">
           <button class="btn btn-yellow" onclick="openAddPrinterModal()" style="font-weight:700;">+ Register New Printer</button>
+          <button type="button" class="btn btn-secondary" onclick="if(confirm('Reset all machine counts to 0?')) fetch('/api/admin/printers/reset-counts', {method:'POST'}).then(function(r){return r.json();}).then(function(d){alert(d.message||'Machine counts reset!'); if(window.loadPrinters) loadPrinters();})" style="font-weight:700;">Reset Machine Counts</button>
 
           <div class="action-dropdown-wrap" style="position:relative;">
             <button type="button" class="btn btn-secondary btn-action-dropdown" id="btnFleetActionsDropdown" onclick="window.toggleFleetActionsDropdown(event)" style="font-weight:700; display:inline-flex; align-items:center; gap:6px; padding:7px 14px; font-size:12.5px;">
@@ -833,6 +834,7 @@
         </div>
         <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
           <button class="btn btn-primary" onclick="openAddUserModal()">+ Add New User</button>
+          <button type="button" class="btn btn-secondary" onclick="if(confirm('Reset all user print/copy/scan counts to 0?')) fetch('/api/admin/users/reset-counts', {method:'POST'}).then(function(r){return r.json();}).then(function(d){alert(d.message||'User counts reset!'); if(window.loadUsers) loadUsers();})">Reset User Counts</button>
           <div class="action-dropdown-wrap">
             <button type="button" class="btn btn-secondary btn-action-dropdown" onclick="window.toggleGenericDropdown(event, 'user-top-dropdown-menu', 'user-top-dropdown-btn')" id="user-top-dropdown-btn">
               <span>User Operations </span>
@@ -1212,7 +1214,7 @@
           <p>Real-time hardware copy accounting captured from Toshiba e-BRIDGE Next MFPs via TopAccess XML.</p>
         </div>
         <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-          <input type="search" id="copyLogsSearch" class="form-input" style="width:200px; padding:6px 10px; font-size:12.5px;" placeholder="Filter copy logs..." oninput="window.filterAdminTable('copyJobsTableBody', this.value)">
+          <input type="search" id="copyLogsSearch" class="form-input" style="width:200px; padding:6px 10px; font-size:12.5px;" placeholder="Filter copy logs..." oninput="window.onCopyLogsQuickSearch(this.value)">
           <button type="button" class="btn btn-secondary" onclick="window.exportAdminTableCsv(this, 'photocopy-logs.csv')">Export Excel</button>
           <button type="button" class="btn btn-primary" onclick="pollFleetCopyJobs()" id="btnPollCopyFleetLogs">Poll MFPs Now</button>
           <div class="action-dropdown-wrap" style="position:relative;">
@@ -1234,11 +1236,43 @@
       <div class="card table-card">
         <div style="padding:16px 20px; border-bottom:1px solid #E2E8F0; display:flex; justify-content:space-between; align-items:center;">
           <div>
-            <strong style="font-size:14px; color:#0F172A;">Recent Photocopy Activity (Top 50 Jobs)</strong>
+            <strong style="font-size:14px; color:#0F172A;">Photocopy Activity Ledger</strong>
             <div style="font-size:12px; color:#64748B;">Monitors walk-up copies made directly on the glass/feeder and attributes them to the authenticated user.</div>
           </div>
           <div style="font-size:12px; color:#64748B;">
             Auto-polled every 60 seconds
+          </div>
+        </div>
+        <div style="padding:12px 20px; background:#F8FAFC; border-bottom:1px solid #E2E8F0; display:flex; flex-wrap:wrap; gap:10px; align-items:flex-end;">
+          <div style="flex:1; min-width:170px;">
+            <label style="display:block; font-size:11px; font-weight:600; color:#64748B; margin-bottom:4px;">User / IP / Job ID</label>
+            <input type="text" id="copyFilterQ" class="form-input" style="padding:6px 10px; font-size:12.5px;" placeholder="Search user, IP, job ID..." onkeydown="if(event.key==='Enter') window.applyCopyLogsFilters()">
+          </div>
+          <div style="min-width:180px;">
+            <label style="display:block; font-size:11px; font-weight:600; color:#64748B; margin-bottom:4px;">MFP Device</label>
+            <select id="copyFilterPrinter" class="form-input" style="padding:6px 10px; font-size:12.5px;" onchange="window.applyCopyLogsFilters()">
+              <option value="ALL">All Devices</option>
+            </select>
+          </div>
+          <div style="min-width:130px;">
+            <label style="display:block; font-size:11px; font-weight:600; color:#64748B; margin-bottom:4px;">Color Mode</label>
+            <select id="copyFilterColor" class="form-input" style="padding:6px 10px; font-size:12.5px;" onchange="window.applyCopyLogsFilters()">
+              <option value="ALL">All Modes</option>
+              <option value="MONO">Mono / B&amp;W</option>
+              <option value="COLOR">Color</option>
+            </select>
+          </div>
+          <div>
+            <label style="display:block; font-size:11px; font-weight:600; color:#64748B; margin-bottom:4px;">From Date</label>
+            <input type="date" id="copyFilterFrom" class="form-input" style="padding:6px 10px; font-size:12.5px;" onchange="window.applyCopyLogsFilters()">
+          </div>
+          <div>
+            <label style="display:block; font-size:11px; font-weight:600; color:#64748B; margin-bottom:4px;">To Date</label>
+            <input type="date" id="copyFilterTo" class="form-input" style="padding:6px 10px; font-size:12.5px;" onchange="window.applyCopyLogsFilters()">
+          </div>
+          <div style="display:flex; gap:6px;">
+            <button type="button" class="btn btn-primary btn-sm" onclick="window.applyCopyLogsFilters()">Apply</button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="window.resetCopyLogsFilters()">Reset</button>
           </div>
         </div>
         <div class="table-wrap">
@@ -1259,6 +1293,20 @@
               <tr><td colspan="8" style="text-align:center;padding:30px;color:#6B7299;">Loading photocopy logs...</td></tr>
             </tbody>
           </table>
+        </div>
+        <div style="padding:12px 20px; border-top:1px solid #E2E8F0; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; background:#FFFFFF;">
+          <div id="copyLogsPaginationInfo" style="font-size:12.5px; color:#64748B;">Showing 0 of 0 jobs</div>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <label style="font-size:12px; color:#64748B;">Rows:</label>
+            <select id="copyLogsPageSize" class="form-input" style="width:74px; padding:4px 8px; font-size:12px;" onchange="window.changeCopyLogsPageSize(this.value)">
+              <option value="25" selected>25</option>
+              <option value="50">50</option>
+              <option value="100">100</option>
+            </select>
+            <button type="button" class="btn btn-secondary btn-sm" id="copyLogsPrevBtn" onclick="window.prevCopyLogsPage()">Prev</button>
+            <span id="copyLogsPageNum" style="font-size:12.5px; font-weight:600; color:#0F172A; padding:0 4px;">Page 1 / 1</span>
+            <button type="button" class="btn btn-secondary btn-sm" id="copyLogsNextBtn" onclick="window.nextCopyLogsPage()">Next</button>
+          </div>
         </div>
       </div>
     </div>
@@ -1388,21 +1436,42 @@
                 <strong class="ms-2 text-dark">Ad-Hoc Query &amp; Report Builder</strong>
                 <span class="small text-secondary ms-2">Define selection criteria, choose output columns, and execute (F8).</span>
               </div>
-              <div class="d-flex gap-2">
+              <div class="d-flex gap-2 flex-wrap">
                 <button type="button" class="btn btn-primary btn-sm fw-semibold" onclick="window.sapExecuteQuery()">Execute (F8)</button>
                 <button type="button" class="btn btn-secondary btn-sm" onclick="window.sapExportCsv()">Export Excel</button>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="window.print()">Print / PDF</button>
                 <button type="button" class="btn btn-secondary btn-sm" onclick="window.sapClearQuery()">Clear</button>
               </div>
             </div>
 
+            <!-- SAP Quick Variant Bar for Copy Counter & Fleet Reports -->
+            <div class="d-flex align-items-center gap-2 flex-wrap mb-3 pb-2 border-bottom small">
+              <strong class="text-secondary text-uppercase" style="font-size:11px; letter-spacing:0.4px;">SAP Variants:</strong>
+              <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2 fw-semibold" onclick="window.sapSelectVariant('COPY_USER')">Copy Counter: By User</button>
+              <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2 fw-semibold" onclick="window.sapSelectVariant('COPY_COST_CENTER')">Copy Counter: By Cost Center</button>
+              <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2 fw-semibold" onclick="window.sapSelectVariant('COPY_PRINTER')">Copy Counter: By MFP</button>
+              <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2 fw-semibold" onclick="window.sapSelectVariant('COPY_USER_PRINTER')">Copy: User &times; CC &times; MFP</button>
+              <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" onclick="window.sapSelectVariant('COST_CENTER')">All-In Cost Center</button>
+              <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" onclick="window.sapSelectVariant('USER_PRINTER')">All-In User &times; MFP</button>
+            </div>
+
             <div class="row g-2 mb-3">
-              <div class="col-12 col-md-3">
+              <div class="col-12 col-md-4">
                 <label for="sapGroupBy" class="form-label small fw-semibold mb-1">Aggregation / Dimension</label>
-                <select id="sapGroupBy" class="form-select form-select-sm fw-semibold">
-                  <option value="USER_PRINTER">User &times; Printer (Prints, Copies &amp; Scans)</option>
-                  <option value="USER">User-Wise Summary</option>
-                  <option value="PRINTER">Printer-Wise Utilization</option>
-                  <option value="DEPARTMENT">Department Allocation</option>
+                <select id="sapGroupBy" class="form-select form-select-sm fw-semibold" onchange="window.sapExecuteQuery()">
+                  <optgroup label="Copy Counter Reports (Walk-Up Metering)">
+                    <option value="COPY_USER">Copy Counter &mdash; By User</option>
+                    <option value="COPY_COST_CENTER">Copy Counter &mdash; By Cost Center</option>
+                    <option value="COPY_PRINTER">Copy Counter &mdash; By MFP / Printer</option>
+                    <option value="COPY_USER_PRINTER">Copy Counter &mdash; User &times; Cost Center &times; MFP</option>
+                  </optgroup>
+                  <optgroup label="Combined Fleet Analytics (Print + Copy + Scan)">
+                    <option value="USER_PRINTER">User &times; Printer (Prints, Copies &amp; Scans)</option>
+                    <option value="USER">User-Wise Summary</option>
+                    <option value="COST_CENTER">Cost Center-Wise Allocation</option>
+                    <option value="PRINTER">Printer-Wise Utilization</option>
+                    <option value="DEPARTMENT">Department Allocation</option>
+                  </optgroup>
                 </select>
               </div>
               <div class="col-6 col-md-2">
@@ -1414,11 +1483,19 @@
                 <input type="date" id="sapTo" class="form-control form-control-sm">
               </div>
               <div class="col-6 col-md-2">
+                <label for="sapUser" class="form-label small fw-semibold mb-1">Username</label>
+                <input type="text" id="sapUser" class="form-control form-control-sm" placeholder="All">
+              </div>
+              <div class="col-6 col-md-2">
+                <label for="sapCostCenter" class="form-label small fw-semibold mb-1">Cost Center</label>
+                <input type="text" id="sapCostCenter" class="form-control form-control-sm" placeholder="All">
+              </div>
+              <div class="col-6 col-md-3">
                 <label for="sapDept" class="form-label small fw-semibold mb-1">Department</label>
                 <input type="text" id="sapDept" class="form-control form-control-sm" placeholder="All">
               </div>
               <div class="col-6 col-md-3">
-                <label for="sapPrinter" class="form-label small fw-semibold mb-1">Printer / IP</label>
+                <label for="sapPrinter" class="form-label small fw-semibold mb-1">Printer / IP / Code</label>
                 <input type="text" id="sapPrinter" class="form-control form-control-sm" placeholder="All">
               </div>
             </div>
@@ -1821,7 +1898,6 @@
           </table>
         </div>
       </div>
-    </div>
 
 
       </div> <!-- end #maintLogSection -->
@@ -2235,9 +2311,54 @@
           <p>Complete regulatory tracking of print events, releases, PIN authentications, and configuration changes.</p>
         </div>
         <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-          <input type="search" id="auditSearch" class="form-input" style="width:220px; padding:6px 10px; font-size:12.5px;" placeholder="Filter audit events..." oninput="window.filterAdminTable('auditTableBody', this.value)">
           <button type="button" class="btn btn-secondary" onclick="window.exportAdminTableCsv(this, 'security-audit-trail.csv')">Export Excel</button>
           <button type="button" class="btn btn-secondary" onclick="loadAudit()">Refresh Trail</button>
+        </div>
+      </div>
+
+      <!-- Audit Trail Filters Bar -->
+      <div class="card border-0 mb-3" style="padding:12px 16px;">
+        <div class="row g-2 align-items-end">
+          <div class="col-12 col-md-3">
+            <label for="auditSearch" class="form-label small fw-semibold mb-1">Search Keyword</label>
+            <input type="search" id="auditSearch" class="form-control form-control-sm" placeholder="User, IP, device, details..." onkeydown="if(event.key==='Enter'){event.preventDefault(); loadAudit(0);}">
+          </div>
+          <div class="col-6 col-md-2">
+            <label for="auditFilterEvent" class="form-label small fw-semibold mb-1">Event Type</label>
+            <select id="auditFilterEvent" class="form-select form-select-sm" onchange="loadAudit(0)">
+              <option value="ALL">All Events</option>
+            </select>
+          </div>
+          <div class="col-6 col-md-1">
+            <label for="auditFilterStatus" class="form-label small fw-semibold mb-1">Status</label>
+            <select id="auditFilterStatus" class="form-select form-select-sm" onchange="loadAudit(0)">
+              <option value="ALL">All</option>
+              <option value="SUCCESS">SUCCESS</option>
+              <option value="FAILURE">FAILURE</option>
+              <option value="WARNING">WARNING</option>
+            </select>
+          </div>
+          <div class="col-6 col-md-2">
+            <label for="auditFilterUser" class="form-label small fw-semibold mb-1">User</label>
+            <input type="text" id="auditFilterUser" class="form-control form-control-sm" placeholder="All users" onkeydown="if(event.key==='Enter'){event.preventDefault(); loadAudit(0);}">
+          </div>
+          <div class="col-6 col-md-1">
+            <label for="auditFilterFrom" class="form-label small fw-semibold mb-1">From</label>
+            <input type="date" id="auditFilterFrom" class="form-control form-control-sm" onchange="loadAudit(0)">
+          </div>
+          <div class="col-6 col-md-1">
+            <label for="auditFilterTo" class="form-label small fw-semibold mb-1">To</label>
+            <input type="date" id="auditFilterTo" class="form-control form-control-sm" onchange="loadAudit(0)">
+          </div>
+          <div class="col-6 col-md-2 d-flex gap-1 align-items-center justify-content-end">
+            <select id="auditPageSize" class="form-select form-select-sm" style="width:76px;" onchange="loadAudit(0)" title="Rows per page">
+              <option value="25" selected>25</option>
+              <option value="50">50</option>
+              <option value="100">100</option>
+            </select>
+            <button type="button" class="btn btn-primary btn-sm" onclick="loadAudit(0)">Filter</button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="window.resetAuditFilters()">Clear</button>
+          </div>
         </div>
       </div>
 
@@ -2259,6 +2380,17 @@
               <tr><td colspan="7" style="text-align:center;padding:30px;color:#6B7299;">Loading security audit logs...</td></tr>
             </tbody>
           </table>
+        </div>
+        <!-- Pagination Footer -->
+        <div id="auditPaginationBar" class="d-flex justify-content-between align-items-center flex-wrap gap-2" style="padding:10px 16px; border-top:1px solid var(--border); background:#F8FAFC; font-size:12px;">
+          <div id="auditPaginationInfo" class="text-secondary fw-semibold">Showing 0 of 0 events</div>
+          <div class="d-flex align-items-center gap-1">
+            <button type="button" id="btnAuditFirst" class="btn btn-secondary btn-sm py-1 px-2" onclick="loadAudit(0)">&laquo; First</button>
+            <button type="button" id="btnAuditPrev" class="btn btn-secondary btn-sm py-1 px-2" onclick="window.auditStepPage(-1)">&lsaquo; Prev</button>
+            <span id="auditPageIndicator" class="px-2 fw-bold text-dark">Page 1 of 1</span>
+            <button type="button" id="btnAuditNext" class="btn btn-secondary btn-sm py-1 px-2" onclick="window.auditStepPage(1)">Next &rsaquo;</button>
+            <button type="button" id="btnAuditLast" class="btn btn-secondary btn-sm py-1 px-2" onclick="window.auditLastPage()">Last &raquo;</button>
+          </div>
         </div>
       </div>
     </div>
@@ -2384,6 +2516,19 @@
               <!-- Two-Stage Native Screen Timings configured above -->
             </div>
 
+            <div class="form-row">
+              <div class="form-group flex-1">
+                <label class="form-label" for="settingPageRateLkr">Per-Page Cost &mdash; Mono / Standard (LKR) *</label>
+                <input type="number" id="settingPageRateLkr" class="form-input" min="0" max="10000" step="0.01" value="3.00" required>
+                <div class="form-hint">Billing cost per B&amp;W / standard print or copy page used across all reports (default: LKR 3.00).</div>
+              </div>
+              <div class="form-group flex-1">
+                <label class="form-label" for="settingColorPageRateLkr">Per-Page Cost &mdash; Color (LKR) *</label>
+                <input type="number" id="settingColorPageRateLkr" class="form-input" min="0" max="10000" step="0.01" value="3.00" required>
+                <div class="form-hint">Billing cost per full-color print or copy page used in color &amp; copy counter reports (default: LKR 3.00).</div>
+              </div>
+            </div>
+
             <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--border);">
               <button type="submit" id="btnSaveGeneralSettings" class="btn btn-primary">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg> <span>Save General Settings</span>
@@ -2391,6 +2536,8 @@
             </div>
           </form>
         </div>
+
+      </div>
 
         <!-- Maintenance Service Types Configuration -->
         <div class="card" style="padding: 20px; margin-top: 16px;">
@@ -2406,8 +2553,6 @@
           </div>
           <div id="maintServiceTypesList" class="d-flex flex-wrap gap-2"></div>
         </div>
-
-      </div>
 
         <!-- Technicians Directory (For MFP Technician Login) -->
         <div class="card" style="padding: 20px; margin-top: 16px;">
@@ -2573,13 +2718,51 @@
           <p>Real-time audit trail of documents scanned and dispatched to recipient inboxes from Toshiba MFPs.</p>
         </div>
         <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-          <input type="search" id="scanLogsSearch" class="form-input" style="width:210px; padding:6px 10px; font-size:12.5px;" placeholder="Filter scan logs..." oninput="window.filterAdminTable('scanLogsTableBody', this.value)">
+          <input type="search" id="scanLogsSearch" class="form-input" style="width:210px; padding:6px 10px; font-size:12.5px;" placeholder="Filter scan logs..." oninput="window.onScanLogsQuickSearch(this.value)">
           <button type="button" class="btn btn-secondary" onclick="window.exportAdminTableCsv(this, 'scan-activity-logs.csv')">Export Excel</button>
           <button type="button" class="btn btn-secondary" onclick="window.loadScanActivity()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg> <span>Refresh</span></button>
         </div>
       </div>
 
       <div class="card table-card">
+        <div style="padding:12px 20px; background:#F8FAFC; border-bottom:1px solid #E2E8F0; display:flex; flex-wrap:wrap; gap:10px; align-items:flex-end;">
+          <div style="flex:1; min-width:170px;">
+            <label style="display:block; font-size:11px; font-weight:600; color:#64748B; margin-bottom:4px;">User / Email / File / IP</label>
+            <input type="text" id="scanFilterQ" class="form-input" style="padding:6px 10px; font-size:12.5px;" placeholder="Search user, email, file, IP..." onkeydown="if(event.key==='Enter') window.applyScanLogsFilters()">
+          </div>
+          <div style="min-width:160px;">
+            <label style="display:block; font-size:11px; font-weight:600; color:#64748B; margin-bottom:4px;">MFP Device</label>
+            <select id="scanFilterPrinter" class="form-input" style="padding:6px 10px; font-size:12.5px;" onchange="window.applyScanLogsFilters()">
+              <option value="ALL">All Devices</option>
+            </select>
+          </div>
+          <div style="min-width:120px;">
+            <label style="display:block; font-size:11px; font-weight:600; color:#64748B; margin-bottom:4px;">Status</label>
+            <select id="scanFilterStatus" class="form-input" style="padding:6px 10px; font-size:12.5px;" onchange="window.applyScanLogsFilters()">
+              <option value="ALL">All Statuses</option>
+            </select>
+          </div>
+          <div style="min-width:130px;">
+            <label style="display:block; font-size:11px; font-weight:600; color:#64748B; margin-bottom:4px;">Color Mode</label>
+            <select id="scanFilterColor" class="form-input" style="padding:6px 10px; font-size:12.5px;" onchange="window.applyScanLogsFilters()">
+              <option value="ALL">All Modes</option>
+              <option value="COLOR">Color</option>
+              <option value="MONO">Mono / Grayscale</option>
+            </select>
+          </div>
+          <div>
+            <label style="display:block; font-size:11px; font-weight:600; color:#64748B; margin-bottom:4px;">From Date</label>
+            <input type="date" id="scanFilterFrom" class="form-input" style="padding:6px 10px; font-size:12.5px;" onchange="window.applyScanLogsFilters()">
+          </div>
+          <div>
+            <label style="display:block; font-size:11px; font-weight:600; color:#64748B; margin-bottom:4px;">To Date</label>
+            <input type="date" id="scanFilterTo" class="form-input" style="padding:6px 10px; font-size:12.5px;" onchange="window.applyScanLogsFilters()">
+          </div>
+          <div style="display:flex; gap:6px;">
+            <button type="button" class="btn btn-primary btn-sm" onclick="window.applyScanLogsFilters()">Apply</button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="window.resetScanLogsFilters()">Reset</button>
+          </div>
+        </div>
         <div class="table-wrap">
           <table>
             <thead>
@@ -2602,6 +2785,20 @@
               </tr>
             </tbody>
           </table>
+        </div>
+        <div style="padding:12px 20px; border-top:1px solid #E2E8F0; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; background:#FFFFFF;">
+          <div id="scanLogsPaginationInfo" style="font-size:12.5px; color:#64748B;">Showing 0 of 0 scans</div>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <label style="font-size:12px; color:#64748B;">Rows:</label>
+            <select id="scanLogsPageSize" class="form-input" style="width:74px; padding:4px 8px; font-size:12px;" onchange="window.changeScanLogsPageSize(this.value)">
+              <option value="25" selected>25</option>
+              <option value="50">50</option>
+              <option value="100">100</option>
+            </select>
+            <button type="button" class="btn btn-secondary btn-sm" id="scanLogsPrevBtn" onclick="window.prevScanLogsPage()">Prev</button>
+            <span id="scanLogsPageNum" style="font-size:12.5px; font-weight:600; color:#0F172A; padding:0 4px;">Page 1 / 1</span>
+            <button type="button" class="btn btn-secondary btn-sm" id="scanLogsNextBtn" onclick="window.nextScanLogsPage()">Next</button>
+          </div>
         </div>
       </div>
     </div>
@@ -3308,6 +3505,8 @@
 </div>
 
 <script src="/js/bootstrap.bundle.min.js"></script>
+<script src="/js/three.min.js"></script>
+<script src="/js/printer-3d.js?v=4"></script>
 <script src="/js/admin-app.js?v=20261120_219"></script>
 
 <!-- =========================================================================
@@ -3428,6 +3627,18 @@
     </div>
 
     <div class="modal-body" style="padding:20px; max-height:calc(85vh - 120px); overflow-y:auto; background:#FFFFFF;">
+      <!-- Interactive 3D Toshiba MFP Fault Visualizer (Three.js) -->
+      <div style="position:relative; border:1px solid #CBD5E1; border-radius:12px; overflow:hidden; margin-bottom:14px; background:radial-gradient(circle at 50% 42%, #FFFFFF 0%, #E2E8F0 100%); box-shadow:inset 0 1px 0 rgba(255,255,255,0.8);">
+        <div id="noc3dViewport" style="position:relative; width:100%; height:275px;">
+          <div class="noc-3d-canvas" style="width:100%; height:100%;"></div>
+          <div class="noc-3d-overlay" style="position:absolute; inset:0; pointer-events:none; overflow:hidden;"></div>
+        </div>
+        <div style="position:absolute; top:10px; left:12px; font-size:10px; font-weight:700; color:#334155; background:rgba(255,255,255,0.58); backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); padding:4px 10px; border-radius:8px; border:1px solid rgba(255,255,255,0.75); box-shadow:0 4px 12px rgba(15,23,42,0.06); pointer-events:none;">
+          3D MFP Twin &bull; Drag to rotate &bull; Scroll to zoom
+        </div>
+        <button type="button" onclick="if(window.NocPrinter3D) window.NocPrinter3D.resetView();" style="position:absolute; top:10px; right:12px; font-size:10px; font-weight:700; color:#1E293B; background:rgba(255,255,255,0.62); backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); padding:4px 10px; border-radius:8px; border:1px solid rgba(255,255,255,0.8); box-shadow:0 4px 12px rgba(15,23,42,0.06); cursor:pointer;">Reset 3D View</button>
+      </div>
+
       <!-- Key Device Metrics Grid (Short Words & Symbols) -->
       <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(105px, 1fr)); gap:8px; margin-bottom:14px;">
         <div style="background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; padding:8px 10px;">
@@ -3549,10 +3760,19 @@
       <div class="mb-2">
         <label for="arbGroupBy" class="form-label small fw-semibold">Group By / Dimension</label>
         <select id="arbGroupBy" class="form-select form-select-sm">
-          <option value="USER_PRINTER">User &times; Printer (Prints, Copies &amp; Scans per MFP)</option>
-          <option value="USER">User-Wise Summary</option>
-          <option value="PRINTER">Printer-Wise Utilization</option>
-          <option value="DEPARTMENT">Department Allocation</option>
+          <optgroup label="Copy Counter Reports">
+            <option value="COPY_USER">Copy Counter &mdash; By User</option>
+            <option value="COPY_COST_CENTER">Copy Counter &mdash; By Cost Center</option>
+            <option value="COPY_PRINTER">Copy Counter &mdash; By MFP / Printer</option>
+            <option value="COPY_USER_PRINTER">Copy Counter &mdash; User &times; Cost Center &times; MFP</option>
+          </optgroup>
+          <optgroup label="Combined Fleet Analytics">
+            <option value="USER_PRINTER">User &times; Printer (Prints, Copies &amp; Scans per MFP)</option>
+            <option value="USER">User-Wise Summary</option>
+            <option value="COST_CENTER">Cost Center-Wise Allocation</option>
+            <option value="PRINTER">Printer-Wise Utilization</option>
+            <option value="DEPARTMENT">Department Allocation</option>
+          </optgroup>
         </select>
       </div>
       <div class="row g-2 mb-2">

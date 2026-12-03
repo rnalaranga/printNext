@@ -21,9 +21,11 @@ public class SystemSettingsService {
     private final AuditService auditService;
 
     private volatile int cachedEwbMenuTimeoutSecs = 30;
-    private volatile int cachedWalkupSetupTimeoutSecs = 45;
+    private volatile int cachedWalkupSetupTimeoutSecs = 15;
     private volatile int cachedPostJobLockDelaySecs = 15;
     private volatile int cachedNativeSwitchPulseSecs = 1;
+    private volatile double cachedPageRateLkr = 3.0;
+    private volatile double cachedColorPageRateLkr = 3.0;
     private volatile boolean cacheInitialized = false;
 
     public SystemSettingsService(SystemSettingsRepository repository, AuditService auditService) {
@@ -37,6 +39,8 @@ public class SystemSettingsService {
         this.cachedWalkupSetupTimeoutSecs = s.getWalkupSetupTimeoutSecs() != null ? s.getWalkupSetupTimeoutSecs() : 45;
         this.cachedPostJobLockDelaySecs = s.getPostJobLockDelaySecs() != null ? s.getPostJobLockDelaySecs() : 15;
         this.cachedNativeSwitchPulseSecs = s.getNativeSwitchPulseSecs() != null ? s.getNativeSwitchPulseSecs() : 1;
+        this.cachedPageRateLkr = s.getPageRateLkr() != null && s.getPageRateLkr() >= 0 ? s.getPageRateLkr() : 3.0;
+        this.cachedColorPageRateLkr = s.getColorPageRateLkr() != null && s.getColorPageRateLkr() >= 0 ? s.getColorPageRateLkr() : 3.0;
         this.cacheInitialized = true;
     }
 
@@ -66,6 +70,16 @@ public class SystemSettingsService {
     public int getNativeSwitchPulseSecs() {
         ensureCacheLoaded();
         return cachedNativeSwitchPulseSecs;
+    }
+
+    public double getPageRateLkr() {
+        ensureCacheLoaded();
+        return cachedPageRateLkr;
+    }
+
+    public double getColorPageRateLkr() {
+        ensureCacheLoaded();
+        return cachedColorPageRateLkr;
     }
 
     /**
@@ -121,6 +135,8 @@ public class SystemSettingsService {
         dto.setPostJobLockDelaySecs(entity.getPostJobLockDelaySecs() != null ? entity.getPostJobLockDelaySecs() : 15);
         dto.setNativeSwitchPulseSecs(entity.getNativeSwitchPulseSecs() != null ? entity.getNativeSwitchPulseSecs() : 1);
         dto.setJobExpiryMinutes(entity.getJobExpiryMinutes() != null ? entity.getJobExpiryMinutes() : 60);
+        dto.setPageRateLkr(entity.getPageRateLkr() != null ? entity.getPageRateLkr() : 3.0);
+        dto.setColorPageRateLkr(entity.getColorPageRateLkr() != null ? entity.getColorPageRateLkr() : 3.0);
         return dto;
     }
 
@@ -191,6 +207,12 @@ public class SystemSettingsService {
         }
         if (dto.getDefaultScanSubject() != null && !dto.getDefaultScanSubject().isBlank()) {
             settings.setDefaultScanSubject(dto.getDefaultScanSubject().trim());
+        }
+        if (dto.getPageRateLkr() != null && dto.getPageRateLkr() >= 0.0 && dto.getPageRateLkr() <= 10000.0) {
+            settings.setPageRateLkr(dto.getPageRateLkr());
+        }
+        if (dto.getColorPageRateLkr() != null && dto.getColorPageRateLkr() >= 0.0 && dto.getColorPageRateLkr() <= 10000.0) {
+            settings.setColorPageRateLkr(dto.getColorPageRateLkr());
         }
 
         settings.setUpdatedAt(Instant.now());
@@ -293,6 +315,8 @@ public class SystemSettingsService {
         branding.put("postJobLockDelaySecs", settings.getPostJobLockDelaySecs() != null ? settings.getPostJobLockDelaySecs() : 15);
         branding.put("nativeSwitchPulseSecs", settings.getNativeSwitchPulseSecs() != null ? settings.getNativeSwitchPulseSecs() : 1);
         branding.put("jobExpiryMinutes", settings.getJobExpiryMinutes() != null ? settings.getJobExpiryMinutes() : 60);
+        branding.put("pageRateLkr", settings.getPageRateLkr() != null ? settings.getPageRateLkr() : 3.0);
+        branding.put("colorPageRateLkr", settings.getColorPageRateLkr() != null ? settings.getColorPageRateLkr() : 3.0);
         branding.put("supportContact", settings.getSupportContact());
         return branding;
     }

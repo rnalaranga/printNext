@@ -32,7 +32,7 @@ public class SystemSettingsEntity {
     private Integer inactivityTimeoutSecs = 60;
 
     @Column(name = "walkup_setup_timeout_secs")
-    private Integer walkupSetupTimeoutSecs = 45;
+    private Integer walkupSetupTimeoutSecs = 15;
 
     @Column(name = "post_job_lock_delay_secs")
     private Integer postJobLockDelaySecs = 15;
@@ -75,6 +75,12 @@ public class SystemSettingsEntity {
 
     @Column(name = "default_scan_subject", length = 255)
     private String defaultScanSubject = "Scanned Document from {printer}";
+
+    @Column(name = "page_rate_lkr")
+    private Double pageRateLkr = 3.0;
+
+    @Column(name = "color_page_rate_lkr")
+    private Double colorPageRateLkr = 3.0;
 
     @Column(name = "updated_at")
     private Instant updatedAt = Instant.now();
@@ -229,4 +235,10 @@ public class SystemSettingsEntity {
 
     public String getDefaultScanSubject() { return defaultScanSubject; }
     public void setDefaultScanSubject(String defaultScanSubject) { this.defaultScanSubject = defaultScanSubject; }
+
+    public Double getPageRateLkr() { return pageRateLkr; }
+    public void setPageRateLkr(Double pageRateLkr) { this.pageRateLkr = pageRateLkr; }
+
+    public Double getColorPageRateLkr() { return colorPageRateLkr; }
+    public void setColorPageRateLkr(Double colorPageRateLkr) { this.colorPageRateLkr = colorPageRateLkr; }
 }
