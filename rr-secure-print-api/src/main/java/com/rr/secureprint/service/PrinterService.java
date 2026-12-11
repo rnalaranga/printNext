@@ -90,11 +90,14 @@ public class PrinterService {
     public static String resolveDeviceGeneration(String requestedGen, String model) {
         if (requestedGen != null && !requestedGen.isBlank()) {
             String g = requestedGen.trim().toUpperCase();
-            if ("TOSHIBA_08".equals(g) || "TOSHIBA_18".equals(g) || "TOSHIBA_28".equals(g) || "TOSHIBA_OLD".equals(g)) {
+            if ("TOSHIBA_08".equals(g) || "TOSHIBA_18".equals(g) || "TOSHIBA_28".equals(g) || "TOSHIBA_OLD".equals(g) || "RICOH_SOP".equals(g)) {
                 return g;
             }
         }
         String m = model != null ? model.toLowerCase() : "";
+        if (m.contains("ricoh") || m.contains("mp 2004") || m.contains("mp c2004") || m.contains("mpc2004") || m.contains("im c2000") || m.contains("im 2000") || m.contains("2004 im")) {
+            return "RICOH_SOP";
+        }
         if (m.contains("306") || m.contains("256") || m.contains("356") || m.contains("456") || m.contains("506") || m.contains("305") || m.contains("255")) {
             return "TOSHIBA_OLD";
         }
@@ -125,7 +128,7 @@ public class PrinterService {
                 request.ipAddress().trim(),
                 request.rawPort() != null ? request.rawPort() : 9100,
                 request.location() != null ? request.location().trim() : "Office",
-                request.model() != null ? request.model().trim() : ("TOSHIBA_OLD".equalsIgnoreCase(gen) ? "Toshiba e-STUDIO 306SE" : "Toshiba e-STUDIO 3518A"),
+                request.model() != null ? request.model().trim() : ("RICOH_SOP".equalsIgnoreCase(gen) ? "Ricoh IM 2004" : ("TOSHIBA_OLD".equalsIgnoreCase(gen) ? "Toshiba e-STUDIO 306SE" : "Toshiba e-STUDIO 3518A")),
                 request.colorSupported() != null && request.colorSupported(),
                 request.duplexSupported() == null || request.duplexSupported(),
                 gen
@@ -157,10 +160,10 @@ public class PrinterService {
             printer.setDefaultHoldQueue(true);
         }
 
-        // Auto-configure EWB if requested (Only applicable to modern e-BRIDGE Next)
+        // Auto-configure EWB if requested (Only applicable to modern Toshiba e-BRIDGE Next)
         if (Boolean.TRUE.equals(request.autoConfigureEwb())) {
-            if ("TOSHIBA_OLD".equalsIgnoreCase(printer.getDeviceGeneration())) {
-                log.info("[EWB AUTO-CONFIG] Skipped EWB push for legacy device {} ({}). Toshiba Old models release via Mobile/Web Station or RAW socket.", printer.getName(), printer.getModel());
+            if (!printer.isToshibaEwbSupported()) {
+                log.info("[EWB AUTO-CONFIG] Skipped Toshiba EWB push for {} ({}) [{}].", printer.getName(), printer.getModel(), printer.getDeviceGeneration());
             } else {
                 try {
                     String termUrl = request.terminalUrl() != null && !request.terminalUrl().isBlank()
@@ -257,10 +260,10 @@ public class PrinterService {
             printer.setDefaultHoldQueue(false);
         }
 
-        // Auto-configure EWB if requested (Only applicable to modern e-BRIDGE Next)
+        // Auto-configure EWB if requested (Only applicable to modern Toshiba e-BRIDGE Next)
         if (Boolean.TRUE.equals(request.autoConfigureEwb())) {
-            if ("TOSHIBA_OLD".equalsIgnoreCase(printer.getDeviceGeneration())) {
-                log.info("[EWB AUTO-CONFIG] Skipped EWB push for legacy device {} ({}).", printer.getName(), printer.getModel());
+            if (!printer.isToshibaEwbSupported()) {
+                log.info("[EWB AUTO-CONFIG] Skipped Toshiba EWB push for {} ({}) [{}].", printer.getName(), printer.getModel(), printer.getDeviceGeneration());
             } else {
                 try {
                     String termUrl = request.terminalUrl() != null && !request.terminalUrl().isBlank()
@@ -348,8 +351,8 @@ public class PrinterService {
         PrinterEntity printer = printerRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Printer id " + id + " not found."));
 
-        if ("TOSHIBA_OLD".equalsIgnoreCase(printer.getDeviceGeneration())) {
-            log.info("Reset EWB called on Toshiba Old device {}. Skipped as legacy device does not use e-BRIDGE Next EWB.", printer.getName());
+        if (!printer.isToshibaEwbSupported()) {
+            log.info("Reset EWB called on non-EWB device {} [{}]. Skipped.", printer.getName(), printer.getDeviceGeneration());
             return true;
         }
 
@@ -468,8 +471,8 @@ public class PrinterService {
         PrinterEntity printer = printerRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Printer id " + id + " not found."));
 
-        if ("TOSHIBA_OLD".equalsIgnoreCase(printer.getDeviceGeneration())) {
-            log.info("Lock functions called on legacy device {}. Not applicable.", printer.getName());
+        if (!printer.isToshibaEwbSupported()) {
+            log.info("Lock functions called on non-Toshiba-EWB device {} [{}]. Not applicable via TopAccess.", printer.getName(), printer.getDeviceGeneration());
             return true;
         }
 
@@ -501,7 +504,7 @@ public class PrinterService {
         List<String> failedPrinters = new ArrayList<>();
 
         for (PrinterEntity p : printers) {
-            if ("TOSHIBA_OLD".equalsIgnoreCase(p.getDeviceGeneration()) || !p.isActive()) {
+            if (!p.isToshibaEwbSupported() || !p.isActive()) {
                 continue;
             }
             total++;
@@ -577,7 +580,7 @@ public class PrinterService {
     public Map<String, Object> pushLdapAndLockAllFleet(String adminActor, String clientIp) {
         List<PrinterEntity> printers = printerRepository.findAll().stream()
                 .filter(PrinterEntity::isActive)
-                .filter(p -> !"TOSHIBA_OLD".equalsIgnoreCase(p.getDeviceGeneration()))
+                .filter(PrinterEntity::isToshibaEwbSupported)
                 .toList();
 
         var dirConfig = directoryConfigRepository.findById(1L).orElse(null);

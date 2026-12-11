@@ -147,20 +147,25 @@ public class CopyTrackingService {
                         .filter(PrinterEntity::isActive)
                         .filter(p -> !"VIRTUAL-QUEUE".equalsIgnoreCase(p.getPrinterCode()))
                         .filter(p -> p.getIpAddress() != null && !p.getIpAddress().isBlank())
-                        .filter(p -> !"TOSHIBA_OLD".equalsIgnoreCase(p.getDeviceGeneration()))
+                        .filter(PrinterEntity::isToshibaEwbSupported)
                         .toList();
 
-                for (PrinterEntity p : physicalPrinters) {
+                physicalPrinters.parallelStream().forEach(p -> {
                     try {
+                        if (hasActiveSession(p.getIpAddress())) {
+                            LOGGER.info("[STARTUP SWEEP] Skipped " + p.getPrinterCode() + " (" + p.getIpAddress() + ") because an active user session is already open.");
+                            return;
+                        }
                         String adminUser = (p.getAdminUsername() != null && !p.getAdminUsername().isBlank()) ? p.getAdminUsername() : "admin";
                         String adminPass = (p.getAdminPassword() != null && !p.getAdminPassword().isBlank()) ? p.getAdminPassword() : "123456";
                         toshibaEwbService.setDefaultScreen(p.getIpAddress(), adminUser, adminPass, "EWB", true);
+                        if (hasActiveSession(p.getIpAddress())) return;
                         boolean locked = toshibaEwbService.setCopyRestriction(p.getIpAddress(), adminUser, adminPass, true, true);
                         LOGGER.info("[STARTUP SWEEP] Secured printer " + p.getPrinterCode() + " (" + p.getIpAddress() + "): lock=" + locked + ", screen=EWB");
                     } catch (Exception ex) {
                         LOGGER.warning("[STARTUP SWEEP] Error securing " + p.getPrinterCode() + " (" + p.getIpAddress() + "): " + ex.getMessage());
                     }
-                }
+                });
 
                 // Remediation: Re-attribute orphan USB direct print jobs where Toshiba logged filename as user
                 try {
@@ -230,12 +235,13 @@ public class CopyTrackingService {
         lastWalkUpActivityByIp.put(cleanIp, now);
         postJobAutoLockDeadlineByIp.remove(cleanIp);
         addToHistory(cleanIp, session);
+        toshibaEwbService.clearPendingLock(cleanIp);
 
         // Pre-warm CWS session, pre-unlock Copy/Scan restriction, AND pre-arm EWB AutoClearTimer=1s in background on Login!
         // Because AuthSettings unlock takes ~3.4s on Toshiba CWS, executing both asynchronously while the
         // user is viewing the 4-tile App Menu means tapping "Photocopy" or "Scan" only needs DefaultScreen switch!
         printerRepository.findByIpAddress(cleanIp).ifPresent(p -> {
-            if (!"TOSHIBA_OLD".equalsIgnoreCase(p.getDeviceGeneration())) {
+            if (p.isToshibaEwbSupported()) {
                 CompletableFuture.runAsync(() -> {
                     try {
                         int pulseSecs = systemSettingsService != null ? systemSettingsService.getNativeSwitchPulseSecs() : 1;
@@ -273,6 +279,7 @@ public class CopyTrackingService {
         lastWalkUpActivityByIp.put(cleanIp, now);
         postJobAutoLockDeadlineByIp.remove(cleanIp);
         addToHistory(cleanIp, session);
+        toshibaEwbService.clearPendingLock(cleanIp);
 
         LOGGER.info("[TERMINAL SESSION] Walk-up Copy/Scan mode activated for user '" + cleanUser + "' on IP " + cleanIp +
                 " (Stage A Setup Timeout: " + getWalkupSetupTimeoutSecs() + "s, Stage B Post-Job Lock: " + getPostJobLockDelaySecs() + "s)");
@@ -370,7 +377,7 @@ public class CopyTrackingService {
 
         final boolean wasWalkUp = (active != null && active.isWalkUp());
         printerRepository.findByIpAddress(cleanIp).ifPresent(p -> {
-            if (!"TOSHIBA_OLD".equalsIgnoreCase(p.getDeviceGeneration())) {
+            if (p.isToshibaEwbSupported()) {
                 CompletableFuture.runAsync(() -> {
                     try {
                         if (hasActiveSession(cleanIp)) {
@@ -392,6 +399,7 @@ public class CopyTrackingService {
                         if (!hasActiveSession(cleanIp)) {
                             // Purge native MFP logs and any stuck/error queued jobs when idle
                             toshibaEwbService.clearJobLogs(p.getIpAddress(), p.getAdminUsername(), p.getAdminPassword());
+                            toshibaEwbService.cancelSuspendedPrintJobs(p.getIpAddress(), p.getAdminUsername(), p.getAdminPassword());
                             if (!isPrinterHardwareBusy(cleanIp)) {
                                 toshibaEwbService.cancelAllQueuedJobs(p.getIpAddress(), p.getAdminUsername(), p.getAdminPassword());
                             }
@@ -732,9 +740,11 @@ public class CopyTrackingService {
             pendingIps.parallelStream().forEach(pendingIp -> {
                 if (!activeTerminalUsers.containsKey(pendingIp) && toshibaEwbService.isPrinterPort80Reachable(pendingIp, 350)) {
                     printerRepository.findByIpAddress(pendingIp).ifPresent(p -> {
-                        if (!"TOSHIBA_OLD".equalsIgnoreCase(p.getDeviceGeneration())) {
+                        if (p.isToshibaEwbSupported() && toshibaEwbService.claimPendingLock(pendingIp)) {
                             CompletableFuture.runAsync(() -> {
+                                if (hasActiveSession(p.getIpAddress())) return;
                                 toshibaEwbService.setDefaultScreen(p.getIpAddress(), p.getAdminUsername(), p.getAdminPassword(), "EWB", true);
+                                if (hasActiveSession(p.getIpAddress())) return;
                                 boolean locked = toshibaEwbService.setCopyRestriction(p.getIpAddress(), p.getAdminUsername(), p.getAdminPassword(), true, true);
                                 if (locked) {
                                     LOGGER.info("[FAST WAKE-UP LOCK] Printer " + p.getPrinterCode() + " (" + p.getIpAddress() + ") woke up from Super Sleep; locked & DefaultScreen=EWB enforced immediately.");
@@ -781,7 +791,7 @@ public class CopyTrackingService {
 
                 // Check physical SLEEP / Energy Saver button state across ALL active sessions (both EWB menu & walk-up Copy/Scan)
                 boolean inEnergySave = totalSessionSeconds >= 2 && printerOpt.isPresent()
-                        && !"TOSHIBA_OLD".equalsIgnoreCase(printerOpt.get().getDeviceGeneration())
+                        && printerOpt.get().isToshibaEwbSupported()
                         && toshibaEwbService.isPrinterInEnergySave(ip, printerOpt.get().getAdminUsername(), printerOpt.get().getAdminPassword());
 
                 int walkupSetupSecs = getWalkupSetupTimeoutSecs();
@@ -849,11 +859,16 @@ public class CopyTrackingService {
                 continue; // Skip actively operated printer so user operations have 100% bandwidth
             }
             try {
-                if (!"TOSHIBA_OLD".equalsIgnoreCase(printer.getDeviceGeneration()) && toshibaEwbService.hasPendingLock(printer.getIpAddress())) {
+                if (!printer.isToshibaEwbSupported()) {
+                    continue;
+                }
+                if (toshibaEwbService.claimPendingLock(printer.getIpAddress()) && !hasActiveSession(printer.getIpAddress())) {
                     toshibaEwbService.setDefaultScreen(printer.getIpAddress(), printer.getAdminUsername(), printer.getAdminPassword(), "EWB", false);
-                    boolean locked = toshibaEwbService.setCopyRestriction(printer.getIpAddress(), printer.getAdminUsername(), printer.getAdminPassword(), true, true);
-                    if (locked) {
-                        LOGGER.info("[PENDING LOCK RECOVERY] Secured previously unreachable printer " + printer.getPrinterCode() + " (" + printer.getIpAddress() + ")");
+                    if (!hasActiveSession(printer.getIpAddress())) {
+                        boolean locked = toshibaEwbService.setCopyRestriction(printer.getIpAddress(), printer.getAdminUsername(), printer.getAdminPassword(), true, true);
+                        if (locked) {
+                            LOGGER.info("[PENDING LOCK RECOVERY] Secured previously unreachable printer " + printer.getPrinterCode() + " (" + printer.getIpAddress() + ")");
+                        }
                     }
                 }
                 pollPrinterJobLogs(printer);
@@ -871,7 +886,7 @@ public class CopyTrackingService {
      * Poll a specific Toshiba printer for recent completed COPY jobs.
      */
     public void pollPrinterJobLogs(PrinterEntity printer) {
-        if ("TOSHIBA_OLD".equalsIgnoreCase(printer.getDeviceGeneration())) {
+        if (!printer.isToshibaEwbSupported()) {
             return;
         }
         String ip = printer.getIpAddress().trim();

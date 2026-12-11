@@ -78,6 +78,15 @@ public class PrintJob {
     @Column(name = "error_message", columnDefinition = "TEXT")
     private String errorMessage;
 
+    @Column(name = "actual_printed_pages")
+    private Integer actualPrintedPages;
+
+    @Column(name = "pre_release_life_count")
+    private Long preReleaseLifeCount;
+
+    @Column(name = "post_release_life_count")
+    private Long postReleaseLifeCount;
+
     public PrintJob() {}
 
     public PrintJob(UUID id, UserEntity user, String userSid, String username, String documentName,
@@ -166,4 +175,13 @@ public class PrintJob {
 
     public Integer getWindowsJobId() { return windowsJobId; }
     public void setWindowsJobId(Integer windowsJobId) { this.windowsJobId = windowsJobId; }
+
+    public Integer getActualPrintedPages() { return actualPrintedPages; }
+    public void setActualPrintedPages(Integer actualPrintedPages) { this.actualPrintedPages = actualPrintedPages; }
+
+    public Long getPreReleaseLifeCount() { return preReleaseLifeCount; }
+    public void setPreReleaseLifeCount(Long preReleaseLifeCount) { this.preReleaseLifeCount = preReleaseLifeCount; }
+
+    public Long getPostReleaseLifeCount() { return postReleaseLifeCount; }
+    public void setPostReleaseLifeCount(Long postReleaseLifeCount) { this.postReleaseLifeCount = postReleaseLifeCount; }
 }

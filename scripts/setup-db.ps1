@@ -14,7 +14,7 @@ param(
 )
 
 Write-Host "============================================================" -ForegroundColor Cyan
-Write-Host "  RR Secure Print — Database Initialization" -ForegroundColor Cyan
+Write-Host "  RR Secure Print - Database Initialization" -ForegroundColor Cyan
 Write-Host "============================================================" -ForegroundColor Cyan
 
 $schemaFile = Join-Path $PSScriptRoot "..\rr-secure-print-db\schema.sql"
@@ -26,7 +26,7 @@ if (-not (Test-Path $schemaFile)) {
 # Check if psql is available
 $psql = Get-Command psql -ErrorAction SilentlyContinue
 if ($psql) {
-    Write-Host "[INFO] Connecting via psql to $HostName:$Port..." -ForegroundColor Yellow
+    Write-Host "[INFO] Connecting via psql to ${HostName}:$Port..." -ForegroundColor Yellow
     & psql -h $HostName -p $Port -U $User -c "CREATE DATABASE $Database;" 2>$null
     & psql -h $HostName -p $Port -U $User -d $Database -f $schemaFile
     Write-Host "[SUCCESS] Database schema initialized successfully!" -ForegroundColor Green

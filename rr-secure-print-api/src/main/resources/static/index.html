@@ -1485,6 +1485,115 @@
       #screenMenu .pc-menu-card { height: 176px !important; padding: 12px 8px !important; }
       #screenMenu .pc-menu-card-title { font-size: 14px !important; }
     }
+
+    /* ============================================================
+       RICOH SMART OPERATION PANEL (Chrome 11 / WebKit 534.24)
+       Strictly scoped to body.ricoh-sop-browser (0% impact on Toshiba)
+       ============================================================ */
+    body.ricoh-sop-browser {
+      height: 100% !important;
+      overflow-y: auto !important;
+      overflow-x: hidden !important;
+    }
+    body.ricoh-sop-browser .pc-screen {
+      height: auto !important;
+      min-height: 460px !important;
+      max-height: none !important;
+      overflow: visible !important;
+      padding-bottom: 58px !important;
+    }
+    body.ricoh-sop-browser .pc-auth-screen {
+      text-align: center !important;
+    }
+    body.ricoh-sop-browser .pc-auth-nav-dock {
+      display: inline-block !important;
+      width: auto !important;
+      margin: 0 auto 10px auto !important;
+    }
+    body.ricoh-sop-browser #stationStatusStrip {
+      display: block !important;
+      width: auto !important;
+      white-space: nowrap !important;
+    }
+    body.ricoh-sop-browser #stationStatusStrip > span {
+      display: inline-block !important;
+      vertical-align: middle !important;
+      margin-left: 8px !important;
+    }
+    body.ricoh-sop-browser #stationStatusStrip > span:first-child {
+      margin-left: 0 !important;
+    }
+    body.ricoh-sop-browser #screenMenu .pc-menu-wrapper {
+      display: block !important;
+      width: 96% !important;
+      max-width: 940px !important;
+      height: auto !important;
+      margin: 16px auto !important;
+    }
+    body.ricoh-sop-browser #screenMenu .pc-menu-center-cell {
+      display: block !important;
+    }
+    body.ricoh-sop-browser #screenMenu .pc-menu-table {
+      display: table !important;
+      width: 100% !important;
+      table-layout: fixed !important;
+      border-collapse: separate !important;
+      border-spacing: 10px !important;
+    }
+    body.ricoh-sop-browser #screenMenu .pc-menu-table td {
+      width: 25% !important;
+      display: table-cell !important;
+      vertical-align: middle !important;
+    }
+    body.ricoh-sop-browser #screenMenu .pc-menu-card {
+      display: table !important;
+      width: 100% !important;
+      height: 200px !important;
+    }
+    body.ricoh-sop-browser #screenMenu .pc-menu-icon-wrap {
+      display: block !important;
+      text-align: center !important;
+    }
+    body.ricoh-sop-browser .pc-table-wrap {
+      max-height: 320px !important;
+      overflow-y: auto !important;
+    }
+    body.ricoh-sop-browser .pc-selection-summary {
+      display: block !important;
+    }
+    body.ricoh-sop-browser .pc-selection-summary > * {
+      display: inline-block !important;
+      vertical-align: middle !important;
+      margin-right: 6px !important;
+    }
+    body.ricoh-sop-browser .pc-copy-body {
+      display: table !important;
+      width: 100% !important;
+    }
+    body.ricoh-sop-browser .pc-copy-col-options,
+    body.ricoh-sop-browser .pc-copy-col-action {
+      display: table-cell !important;
+      vertical-align: top !important;
+    }
+    body.ricoh-sop-browser .pc-copy-btn-group,
+    body.ricoh-sop-browser .pc-stepper-row,
+    body.ricoh-sop-browser .pc-chips-row {
+      display: block !important;
+      text-align: center !important;
+    }
+    body.ricoh-sop-browser .pc-copy-opt-btn,
+    body.ricoh-sop-browser .pc-stepper-btn,
+    body.ricoh-sop-browser .pc-stepper-display,
+    body.ricoh-sop-browser .pc-chip-btn {
+      display: inline-block !important;
+      vertical-align: middle !important;
+      margin: 2px 3px !important;
+    }
+    body.ricoh-sop-browser #traySelectModal button[onclick*="selectTrayAndPrint"] {
+      display: block !important;
+      width: 100% !important;
+      margin-bottom: 10px !important;
+    }
   </style>
 </head>
 <body>
@@ -1967,6 +2076,7 @@
     </div>
   </div>
 
+  <script src="/js/login-crypto.js?v=1"></script>
   <script src="/js/ewb-app.js?v=20261203_10"></script>
 <!-- MODAL: MFP TECHNICIAN LOGIN & QUICK TONER/REPAIR (TOSHIBA EMBEDDED WEBKIT SAFE) -->
 <div id="modalTechLogin" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; z-index:2147483647; background:rgba(15,23,42,0.65); overflow:auto;">

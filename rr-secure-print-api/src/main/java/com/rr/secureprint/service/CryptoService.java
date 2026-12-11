@@ -45,6 +45,9 @@ public class CryptoService {
     @PostConstruct
     public void init() {
         try {
+            if ("nexPrint-Enterprise-Master-Secret-2026-AES256-GCM-Key".equals(configuredSecretKey)) {
+                LOGGER.warning("[SECURITY WARNING] Using default CRYPTO_SECRET_KEY. Override app.crypto.secret-key / CRYPTO_SECRET_KEY in production.");
+            }
             MessageDigest sha256 = MessageDigest.getInstance("SHA-256");
             byte[] keyBytes = sha256.digest(configuredSecretKey.getBytes(StandardCharsets.UTF_8));
             this.secretKeySpec = new SecretKeySpec(keyBytes, "AES");

@@ -8,7 +8,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>nexPrint - Administration Console</title>
   <link rel="stylesheet" href="/css/bootstrap.min.css">
-  <link rel="stylesheet" href="/css/admin.css?v=20261120_217">
+  <link rel="stylesheet" href="/css/admin.css?v=20261205_002">
   <script>
     /* Instant Pre-Render Theme & Sidebar State (100% Offline, Zero FOUC) */
     (function () {
@@ -278,6 +278,36 @@
       </div>
       <button class="nav-btn active" onclick="refreshCurrentPage()">Refresh Page</button>
       <a class="nav-btn" href="/" target="_blank">Open Touchscreen</a>
+      <button type="button" class="nav-btn" id="adminLogoutBtn" onclick="window.adminLogout()" style="display:none; color:#DC2626; border-color:#FCA5A5;">Sign Out</button>
+    </div>
+  </div>
+
+  <!-- ADMIN AUTHENTICATION GATE OVERLAY -->
+  <div id="adminLoginOverlay" style="display:none; position:fixed; inset:0; z-index:9999; background:rgba(15,23,42,0.88); backdrop-filter:blur(6px); align-items:center; justify-content:center;">
+    <div style="background:#FFFFFF; width:100%; max-width:380px; border-radius:12px; padding:28px; box-shadow:0 20px 50px rgba(0,0,0,0.35); border:1px solid #E2E8F0;">
+      <div id="adminLoginLogoWrap" style="display:none; text-align:center; margin-bottom:14px;">
+        <img id="adminLoginLogoImg" src="" alt="nexPrint Logo" style="max-height:56px; max-width:240px; width:auto; height:auto; object-fit:contain; display:inline-block;" />
+        <p style="margin:6px 0 0; font-size:12px; color:#64748B;">Administrator Sign In</p>
+      </div>
+      <div id="adminLoginDefaultHeader" style="display:flex; align-items:center; gap:12px; margin-bottom:18px;">
+        <div style="width:40px; height:40px; border-radius:8px; background:#0F172A; color:#FFFFFF; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:16px;">nP</div>
+        <div>
+          <h2 style="margin:0; font-size:18px; color:#0F172A; font-weight:700;">nexPrint Admin Sign In</h2>
+          <p style="margin:2px 0 0; font-size:12px; color:#64748B;">Administrator credentials required</p>
+        </div>
+      </div>
+      <form id="adminLoginForm" onsubmit="return window.submitAdminLogin(event)">
+        <div style="margin-bottom:14px;">
+          <label for="adminLoginUsername" style="display:block; font-size:12px; font-weight:600; color:#334155; margin-bottom:5px;">Admin Username</label>
+          <input type="text" id="adminLoginUsername" class="form-input" value="admin" required autocomplete="username" style="width:100%; box-sizing:border-box;">
+        </div>
+        <div style="margin-bottom:14px;">
+          <label for="adminLoginSecret" style="display:block; font-size:12px; font-weight:600; color:#334155; margin-bottom:5px;">PIN or Password</label>
+          <input type="password" id="adminLoginSecret" class="form-input" placeholder="Enter Admin PIN or Password" required autocomplete="current-password" style="width:100%; box-sizing:border-box;">
+        </div>
+        <div id="adminLoginError" style="display:none; background:#FEF2F2; border:1px solid #FECACA; color:#B91C1C; font-size:12px; padding:8px 10px; border-radius:6px; margin-bottom:14px;"></div>
+        <button type="submit" id="adminLoginSubmitBtn" class="btn btn-primary" style="width:100%; padding:10px; font-weight:700; font-size:13px;">Sign In to Console</button>
+      </form>
     </div>
   </div>
 
@@ -445,17 +475,17 @@
               <div style="font-size:11px; font-weight:700; color:#1E3A8A; margin-bottom:8px; text-transform:uppercase; letter-spacing:0.5px;">
                 Re-bind this Queue to Local Windows Printer:
               </div>
-              <div style="display:flex; gap:8px; align-items:center; margin-bottom:8px;">
-                <select id="selectServerVirtualPrinter" class="form-input" style="flex:1; height:36px; padding:4px 8px; font-size:12.5px;">
+              <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:8px;">
+                <select id="selectServerVirtualPrinter" class="form-input" style="flex:1; min-width:160px; height:36px; padding:4px 8px; font-size:12.5px;">
                   <option value="QOA_Printer">QOA_Printer (Designated Virtual Queue)</option>
                 </select>
                 <button type="button" class="btn btn-primary" onclick="window.handleSaveVirtualQueuePrinter()" style="height:36px; white-space:nowrap; padding:0 14px; font-size:12px;">
                   Save Queue
                 </button>
+                <button type="button" class="btn btn-secondary" onclick="window.refreshVirtualQueuePrinters()" style="height:36px; white-space:nowrap; padding:0 12px; font-size:12px;">Scan</button>
               </div>
               <div style="display:flex; justify-content:space-between; align-items:center;">
                 <span style="font-size:11px; color:#64748B;">Network users print to this Windows printer.</span>
-                <button type="button" class="btn btn-secondary btn-sm" onclick="window.refreshVirtualQueuePrinters()">Scan</button>
               </div>
             </div>
           </div>
@@ -605,7 +635,7 @@
               <div class="noc-digital-date" id="nocLiveDate">OCTOBER 29, 2026</div>
             </div>
 
-            <div style="display:flex; align-items:center; gap:8px;">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; justify-content:flex-end;">
               <button type="button" class="noc-ctrl-btn" id="btnNocRefresh" onclick="window.refreshNocFleet(true)" title="Force Immediate SNMP Hardware Poll">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
                 <span>Poll Now</span>
@@ -709,7 +739,7 @@
           </div>
 
           <div style="display:flex; align-items:center; gap:8px;">
-            <select id="nocFloorFilter" class="form-select" onchange="window.filterNocFloor(this.value)" style="padding:6px 10px; font-size:12px; font-weight:700; border-radius:8px; background:#FFFFFF; border:1px solid #CBD5E1; color:#0F172A; width:130px;">
+            <select id="nocFloorFilter" class="form-select" onchange="window.filterNocFloor(this.value)" style="padding:6px 28px 6px 10px; font-size:12px; font-weight:700; border-radius:8px; background-color:#FFFFFF; border:1px solid #CBD5E1; color:#0F172A; width:auto; min-width:140px; height:34px;">
               <option value="ALL">📍 All</option>
             </select>
 
@@ -722,6 +752,63 @@
         <!-- Matrix Container -->
         <div id="nocMatrixContainer" class="noc-matrix-grid">
           <!-- Populated dynamically by admin-app.js -->
+        </div>
+
+        <!-- Live Print Monitoring Feed (Updates every 5s in Normal & TV Wall Mode) -->
+        <div id="nocLivePrintSection" class="noc-live-print-panel">
+          <div class="noc-live-print-header">
+            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+              <span class="noc-bulb printing" style="width:10px; height:10px;"></span>
+              <span style="font-size:15px; font-weight:800; color:#0F172A; letter-spacing:-0.2px;">Live Print Monitoring</span>
+              <span id="nocPrintLiveBadge" style="font-size:11px; font-weight:700; background:#EFF6FF; color:#1D4ED8; border:1px solid #BFDBFE; padding:2px 9px; border-radius:999px;">Real-Time Spool &amp; Release Feed</span>
+              <div style="display:flex; gap:6px; margin-left:6px; flex-wrap:wrap;">
+                <span id="nocPrintCountHeld" class="noc-print-stat-chip chip-held">Held: 0</span>
+                <span id="nocPrintCountActive" class="noc-print-stat-chip chip-active">Printing: 0</span>
+                <span id="nocPrintCountCompleted" class="noc-print-stat-chip chip-done">Printed: 0</span>
+                <span id="nocPrintCountFailed" class="noc-print-stat-chip chip-err">Failed: 0</span>
+              </div>
+            </div>
+            <div class="noc-filter-pills" style="gap:5px;">
+              <button type="button" class="noc-pill active" id="pillPrintAll" onclick="window.filterNocPrintStatus('ALL')">ALL</button>
+              <button type="button" class="noc-pill" id="pillPrintActive" onclick="window.filterNocPrintStatus('ACTIVE')">HELD / PRINTING</button>
+              <button type="button" class="noc-pill" id="pillPrintCompleted" onclick="window.filterNocPrintStatus('COMPLETED')">PRINTED</button>
+              <button type="button" class="noc-pill" id="pillPrintFailed" onclick="window.filterNocPrintStatus('FAILED')">FAILED</button>
+            </div>
+          </div>
+          <div id="nocLivePrintAnimStage" class="noc-print-anim-stage is-idle">
+            <div class="noc-printer-anim-icon" aria-hidden="true">
+              <div class="noc-paper-sheet"></div>
+              <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="6 9 6 2 18 2 18 9"/>
+                <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/>
+                <rect x="6" y="14" width="12" height="8"/>
+              </svg>
+            </div>
+            <div style="flex:1; min-width:200px;">
+              <div id="nocPrintAnimTitle" style="font-size:13.5px; font-weight:800; color:#0F172A;">Monitoring Spool &amp; Print Release Pipeline</div>
+              <div id="nocPrintAnimSub" style="font-size:12px; color:#475569; margin-top:2px;">Waiting for active print release...</div>
+              <div class="noc-print-progress-track"><div class="noc-print-progress-bar"></div></div>
+            </div>
+            <div id="nocPrintAnimMeta" style="font-family:'JetBrains Mono',monospace; font-size:12px; font-weight:700; color:#6D28D9;"></div>
+          </div>
+          <div class="noc-live-print-table-wrap">
+            <table class="noc-live-print-table">
+              <thead>
+                <tr>
+                  <th>Status</th>
+                  <th>Job #</th>
+                  <th>User</th>
+                  <th>Document</th>
+                  <th>Target Printer</th>
+                  <th>Specs</th>
+                  <th>Time</th>
+                </tr>
+              </thead>
+              <tbody id="nocLivePrintFeed">
+                <tr><td colspan="7" style="text-align:center; padding:18px; color:#64748B;">Loading live print activity...</td></tr>
+              </tbody>
+            </table>
+          </div>
         </div>
 
         <!-- Visual Equipment Cards Container -->
@@ -2318,18 +2405,18 @@
 
       <!-- Audit Trail Filters Bar -->
       <div class="card border-0 mb-3" style="padding:12px 16px;">
-        <div class="row g-2 align-items-end">
-          <div class="col-12 col-md-3">
+        <div class="d-flex flex-wrap align-items-end gap-2">
+          <div style="flex:1 1 170px; min-width:150px;">
             <label for="auditSearch" class="form-label small fw-semibold mb-1">Search Keyword</label>
             <input type="search" id="auditSearch" class="form-control form-control-sm" placeholder="User, IP, device, details..." onkeydown="if(event.key==='Enter'){event.preventDefault(); loadAudit(0);}">
           </div>
-          <div class="col-6 col-md-2">
+          <div style="flex:1 1 130px; min-width:120px;">
             <label for="auditFilterEvent" class="form-label small fw-semibold mb-1">Event Type</label>
             <select id="auditFilterEvent" class="form-select form-select-sm" onchange="loadAudit(0)">
               <option value="ALL">All Events</option>
             </select>
           </div>
-          <div class="col-6 col-md-1">
+          <div style="flex:0 1 105px; min-width:95px;">
             <label for="auditFilterStatus" class="form-label small fw-semibold mb-1">Status</label>
             <select id="auditFilterStatus" class="form-select form-select-sm" onchange="loadAudit(0)">
               <option value="ALL">All</option>
@@ -2338,26 +2425,26 @@
               <option value="WARNING">WARNING</option>
             </select>
           </div>
-          <div class="col-6 col-md-2">
+          <div style="flex:0 1 115px; min-width:100px;">
             <label for="auditFilterUser" class="form-label small fw-semibold mb-1">User</label>
             <input type="text" id="auditFilterUser" class="form-control form-control-sm" placeholder="All users" onkeydown="if(event.key==='Enter'){event.preventDefault(); loadAudit(0);}">
           </div>
-          <div class="col-6 col-md-1">
+          <div style="flex:0 0 132px;">
             <label for="auditFilterFrom" class="form-label small fw-semibold mb-1">From</label>
             <input type="date" id="auditFilterFrom" class="form-control form-control-sm" onchange="loadAudit(0)">
           </div>
-          <div class="col-6 col-md-1">
+          <div style="flex:0 0 132px;">
             <label for="auditFilterTo" class="form-label small fw-semibold mb-1">To</label>
             <input type="date" id="auditFilterTo" class="form-control form-control-sm" onchange="loadAudit(0)">
           </div>
-          <div class="col-6 col-md-2 d-flex gap-1 align-items-center justify-content-end">
-            <select id="auditPageSize" class="form-select form-select-sm" style="width:76px;" onchange="loadAudit(0)" title="Rows per page">
+          <div class="d-flex gap-1 align-items-center" style="flex:0 0 auto; white-space:nowrap;">
+            <select id="auditPageSize" class="form-select form-select-sm" style="width:72px; flex:0 0 auto;" onchange="loadAudit(0)" title="Rows per page">
               <option value="25" selected>25</option>
               <option value="50">50</option>
               <option value="100">100</option>
             </select>
-            <button type="button" class="btn btn-primary btn-sm" onclick="loadAudit(0)">Filter</button>
-            <button type="button" class="btn btn-secondary btn-sm" onclick="window.resetAuditFilters()">Clear</button>
+            <button type="button" class="btn btn-primary btn-sm" style="height:31px;" onclick="loadAudit(0)">Filter</button>
+            <button type="button" class="btn btn-secondary btn-sm" style="height:31px;" onclick="window.resetAuditFilters()">Clear</button>
           </div>
         </div>
       </div>
@@ -2433,7 +2520,7 @@
               <div id="settingsLogoDefaultMark" class="brand-mark" style="width: 56px; height: 56px; font-size: 22px; margin-bottom: 8px;">nP</div>
               
               <!-- Custom Image Preview (Supports 350x106 wide banner ratio) -->
-              <img id="settingsLogoPreviewImg" src="" alt="Custom Logo Preview" style="display: none; max-height: 96px; max-width: 320px; width: auto; height: auto; object-fit: contain; margin-bottom: 8px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" />
+              <img id="settingsLogoPreviewImg" src="" alt="Custom Logo Preview" style="display: none; max-height: 96px; max-width: 100%; width: auto; height: auto; object-fit: contain; margin-bottom: 8px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1));" />
               
               <div id="settingsLogoInfo" style="font-size: 12px; color: #475569; font-weight: 500;">
                 Default nexPrint Branding
@@ -2833,12 +2920,13 @@
 
         <div class="form-row">
           <div class="form-group flex-1">
-            <label class="form-label" for="printerDeviceGeneration">Toshiba MFP Series / Generation *</label>
+            <label class="form-label" for="printerDeviceGeneration">MFP Brand / Series / Generation *</label>
             <select id="printerDeviceGeneration" class="form-input" onchange="handleDeviceGenerationChange()" style="font-weight:600; cursor:pointer;">
               <option value="TOSHIBA_08">Toshiba 08 Series (e-BRIDGE Next: 2508A, 3508A, 4508A, 5008A, AC Series - WebKit)</option>
               <option value="TOSHIBA_18">Toshiba 18 Series (e-BRIDGE Next: 2018A, 2518A, 3518A, 4518A, AC Series - Chromium)</option>
               <option value="TOSHIBA_28">Toshiba 28 Series (e-BRIDGE Next: 2028A, 2528A, 3528A, 4528A, AC Series - Chromium Gen 3)</option>
               <option value="TOSHIBA_OLD">Toshiba Old / Legacy (e-BRIDGE Legacy: e-STUDIO 306SE, 256, 356, 456, 506)</option>
+              <option value="RICOH_SOP">Ricoh IM / Smart Operation Panel (IM 2004, MP 2004, MP C2004ex, IM C2000)</option>
             </select>
           </div>
           <div class="form-group flex-1">
@@ -2885,6 +2973,13 @@
               <option value="Toshiba e-STUDIO 356">
               <option value="Toshiba e-STUDIO 456">
               <option value="Toshiba e-STUDIO 506">
+              <!-- Ricoh Smart Operation Panel -->
+              <option value="Ricoh MP C2004ex">
+              <option value="Ricoh IM 2004">
+              <option value="Ricoh MP 2004">
+              <option value="Ricoh MP C2004">
+              <option value="Ricoh IM C2000">
+              <option value="Ricoh IM 2000">
             </datalist>
           </div>
         </div>
@@ -3507,6 +3602,7 @@
 <script src="/js/bootstrap.bundle.min.js"></script>
 <script src="/js/three.min.js"></script>
 <script src="/js/printer-3d.js?v=4"></script>
+<script src="/js/login-crypto.js?v=1"></script>
 <script src="/js/admin-app.js?v=20261120_219"></script>
 
 <!-- =========================================================================

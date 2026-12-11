@@ -15,5 +15,7 @@ spring:
     locations: classpath:db/migration
 
 app:
+  security:
+    simulation-public: ${SIMULATION_PUBLIC:false}
   printer:
     simulation-mode: false

@@ -85,6 +85,12 @@
   var cancelBtn           = null;
 
   window.onload = function () {
+    try {
+      var uaStr = (navigator && navigator.userAgent) ? navigator.userAgent.toLowerCase() : '';
+      if (uaStr.indexOf('ricoh') !== -1 || uaStr.indexOf('chrome/11.') !== -1) {
+        document.body.className = (document.body.className ? document.body.className + ' ' : '') + 'ricoh-sop-browser';
+      }
+    } catch (e) {}
     pinDisplay          = document.getElementById('pinDisplay');
     alertBox            = document.getElementById('alertBox');
     screenAuth          = document.getElementById('screenAuth');
@@ -602,6 +608,12 @@
   /* Native XMLHttpRequest (ES5 Standard)                               */
   /* ------------------------------------------------------------------ */
   function apiRequest(method, url, data, callback) {
+    if (method === 'POST' && url === '/api/auth/login' && data && !data.encryptedPayload && window.NexPrintLoginCrypto) {
+      window.NexPrintLoginCrypto.encryptLoginPayload(data, function (encryptedData) {
+        apiRequest(method, url, encryptedData, callback);
+      });
+      return;
+    }
     var xhr = new XMLHttpRequest();
     xhr.open(method, url, true);
     xhr.setRequestHeader('Content-Type', 'application/json');
@@ -1427,7 +1439,7 @@
         state.inactivitySeconds = (data && data.walkupSetupTimeoutSecs) || state.timings.walkupSetupTimeout || 15;
         updateTimerText();
         window.showCopyScreen();
-        showAlert('✅ Copy Ready! Switching automatically (or press [HOME] for instant access).', 'success');
+        showAlert(data && data.ricohSop ? '✅ Copy Ready! Press [HOME] -> [Copier] on the Ricoh panel to start.' : '✅ Copy Ready! Switching automatically (or press [HOME] for instant access).', 'success');
       } else {
         state.isNativeOperationActive = false;
         var err = (data && data.message) ? data.message : 'Could not unlock photocopier hardware. Please try again.';
@@ -1451,7 +1463,7 @@
         state.inactivitySeconds = (data && data.walkupSetupTimeoutSecs) || state.timings.walkupSetupTimeout || 15;
         updateTimerText();
         window.showUsbPrintScreen();
-        showAlert('✅ USB Print Ready! Switching automatically (or press [HOME] for instant access).', 'success');
+        showAlert(data && data.ricohSop ? '✅ USB Print Ready! Press [HOME] -> [Printer] on the Ricoh panel.' : '✅ USB Print Ready! Switching automatically (or press [HOME] for instant access).', 'success');
       } else {
         state.isNativeOperationActive = false;
         var err = (data && data.message) ? data.message : 'Could not unlock USB print hardware. Please try again.';
@@ -1479,7 +1491,7 @@
         if (typeof window.initScanStation === 'function') {
           window.initScanStation();
         }
-        showAlert('✅ Scanner Ready! Switching automatically (or press [HOME] for instant access).', 'success');
+        showAlert(data && data.ricohSop ? '✅ Scanner Ready! Press [HOME] -> [Scanner] on the Ricoh panel to start.' : '✅ Scanner Ready! Switching automatically (or press [HOME] for instant access).', 'success');
       } else {
         state.isNativeOperationActive = false;
         var err = (data && data.message) ? data.message : 'Could not unlock scanner hardware. Please try again.';
@@ -1545,7 +1557,11 @@
           var doneMs = Date.now ? Date.now() : new Date().getTime();
           var effPulseMs = ((state.timings && state.timings.nativeSwitchPulse) || 1) * 1000;
           state.nativeTransitionUntil = doneMs + effPulseMs + 500;
-          triggerToshibaNativeHook(mode);
+          if (window.RicohBridge && typeof window.RicohBridge.openNativeApp === 'function') {
+            try { window.RicohBridge.openNativeApp(mode); } catch (e) {}
+          } else if (!(data && data.ricohSop)) {
+            triggerToshibaNativeHook(mode);
+          }
         } else {
           state.nativeTransitionUntil = 0;
         }

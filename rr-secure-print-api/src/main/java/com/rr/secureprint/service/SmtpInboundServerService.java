@@ -404,7 +404,8 @@ public class SmtpInboundServerService {
                     list.addAll(extractAttachments(part));
                 } else {
                     String disposition = part.getDisposition();
-                    String fileName = part.getFileName();
+                    String rawFileName = part.getFileName();
+                    String fileName = decodeMimeWord(rawFileName);
                     String ct = part.getContentType().toLowerCase();
 
                     boolean isAtt = Part.ATTACHMENT.equalsIgnoreCase(disposition)
@@ -446,6 +447,15 @@ public class SmtpInboundServerService {
     public byte[] readSavedScanDocument(Path filePath) throws IOException {
         byte[] raw = Files.readAllBytes(filePath);
         return cryptoService.decrypt(raw);
+    }
+
+    private String decodeMimeWord(String raw) {
+        if (raw == null || raw.isBlank()) return raw;
+        try {
+            return jakarta.mail.internet.MimeUtility.decodeText(raw).trim();
+        } catch (Exception e) {
+            return raw.trim();
+        }
     }
 
     public record ScannedAttachment(String filename, byte[] data, String contentType) {}

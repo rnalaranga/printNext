@@ -14,7 +14,7 @@ $rootDir = (Get-Item $scriptDir).Parent.FullName
 Write-Host "============================================================" -ForegroundColor Cyan
 Write-Host "   RR SECURE PRINT - LAUNCHING POSTGRESQL PRODUCTION PROFILE" -ForegroundColor Cyan
 Write-Host "============================================================" -ForegroundColor Cyan
-Write-Host " Database: jdbc:postgresql://$DbHost:$DbPort/$DbName" -ForegroundColor Gray
+Write-Host " Database: jdbc:postgresql://${DbHost}:$DbPort/$DbName" -ForegroundColor Gray
 Write-Host " User:     $DbUser" -ForegroundColor Gray
 Write-Host " Port:     $Port" -ForegroundColor Gray
 Write-Host "------------------------------------------------------------" -ForegroundColor Cyan

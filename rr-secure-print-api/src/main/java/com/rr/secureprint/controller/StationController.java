@@ -64,12 +64,14 @@ public class StationController {
     public ResponseEntity<?> receiveDiagnostics(@RequestBody(required = false) Map<String, Object> body, HttpServletRequest request) {
         String clientIp = request.getRemoteAddr();
         log.info("[EWB DIAGNOSTICS from {}]: {}", clientIp, body);
-        if (clientIp != null && toshibaEwbService.hasPendingLock(clientIp) && !copyTrackingService.hasActiveSession(clientIp)) {
+        if (clientIp != null && !copyTrackingService.hasActiveSession(clientIp) && toshibaEwbService.claimPendingLock(clientIp)) {
             printerRepository.findByIpAddress(clientIp.trim()).ifPresent(p -> {
-                if (!"TOSHIBA_OLD".equalsIgnoreCase(p.getDeviceGeneration())) {
+                if (p.isToshibaEwbSupported()) {
                     CompletableFuture.runAsync(() -> {
+                        if (copyTrackingService.hasActiveSession(p.getIpAddress())) return;
                         log.info("[PENDING LOCK RECOVERY] Printer {} ({}) woke up and reported diagnostics. Applying pending lock...", p.getPrinterCode(), p.getIpAddress());
                         toshibaEwbService.setDefaultScreen(p.getIpAddress(), p.getAdminUsername(), p.getAdminPassword(), "EWB", false);
+                        if (copyTrackingService.hasActiveSession(p.getIpAddress())) return;
                         toshibaEwbService.setCopyRestriction(p.getIpAddress(), p.getAdminUsername(), p.getAdminPassword(), true, true);
                     });
                 }
@@ -86,7 +88,7 @@ public class StationController {
 
         Map<String, Object> results = new HashMap<>();
         for (PrinterEntity p : printers) {
-            if (!"TOSHIBA_OLD".equalsIgnoreCase(p.getDeviceGeneration())) {
+            if (p.isToshibaEwbSupported()) {
                 boolean ok = toshibaEwbService.resetPrinterToEwbKiosk(p.getIpAddress(), p.getAdminUsername(), p.getAdminPassword());
                 results.put(p.getPrinterCode() + " (" + p.getIpAddress() + ")", ok ? "RESET_SUCCESS" : "RESET_FAILED");
             }
@@ -129,17 +131,32 @@ public class StationController {
             }
         }
 
+        // 2.5 By Ricoh SOP panel User-Agent when panel Wi-Fi/SOP IP differs from print engine IP
+        if (matched == null) {
+            String ua = request.getHeader("User-Agent");
+            if (ua != null && ua.toLowerCase().contains("ricoh")) {
+                for (PrinterEntity p : allPhysical) {
+                    if (p.isRicoh()) {
+                        matched = p;
+                        break;
+                    }
+                }
+            }
+        }
+
         // 3. Fallback to first physical printer
         if (matched == null && !allPhysical.isEmpty()) {
             matched = allPhysical.getFirst();
         }
 
-        if (clientIp != null && toshibaEwbService.hasPendingLock(clientIp) && !copyTrackingService.hasActiveSession(clientIp)) {
+        if (clientIp != null && !copyTrackingService.hasActiveSession(clientIp) && toshibaEwbService.claimPendingLock(clientIp)) {
             printerRepository.findByIpAddress(clientIp.trim()).ifPresent(p -> {
-                if (!"TOSHIBA_OLD".equalsIgnoreCase(p.getDeviceGeneration())) {
+                if (p.isToshibaEwbSupported()) {
                     CompletableFuture.runAsync(() -> {
+                        if (copyTrackingService.hasActiveSession(p.getIpAddress())) return;
                         log.info("[PENDING LOCK RECOVERY] Printer {} ({}) accessed /current. Applying pending lock...", p.getPrinterCode(), p.getIpAddress());
                         toshibaEwbService.setDefaultScreen(p.getIpAddress(), p.getAdminUsername(), p.getAdminPassword(), "EWB", false);
+                        if (copyTrackingService.hasActiveSession(p.getIpAddress())) return;
                         toshibaEwbService.setCopyRestriction(p.getIpAddress(), p.getAdminUsername(), p.getAdminPassword(), true, true);
                     });
                 }
@@ -294,12 +311,18 @@ public class StationController {
         }
 
         boolean[] screenSuccess = { false };
+        boolean[] isRicoh = { false };
         printerOpt.ifPresent(p -> {
             try {
                 request.getSession(true).setAttribute("RR_ACTIVE_PRINTER_IP", p.getIpAddress());
             } catch (Exception ignored) {}
-            // Unlock copy/scan/print functions and set target DefaultScreen for authenticated walk-up session
-            if (!"TOSHIBA_OLD".equalsIgnoreCase(p.getDeviceGeneration())) {
+            if (p.isRicoh()) {
+                isRicoh[0] = true;
+                screenSuccess[0] = true;
+                copyTrackingService.registerWalkUpSession(p.getIpAddress(), username);
+                log.info("[STATION CONTROLLER] Ricoh SOP walk-up session unlocked ({}) for '{}' on {}. Delegating native switch to RicohBridge.",
+                        mode, username, p.getIpAddress());
+            } else if (p.isToshibaEwbSupported()) {
                 try {
                     String targetScreen = "SCAN".equalsIgnoreCase(mode) ? "Scan" : "Home";
                     boolean useVncInstantSwitch = true; // Enable VNC instant screen switch for 08, 18, and 28 series
@@ -376,6 +399,7 @@ public class StationController {
                 "success", screenSuccess[0],
                 "mode", mode,
                 "screenSwitched", screenSuccess[0],
+                "ricohSop", isRicoh[0],
                 "walkupSetupTimeoutSecs", walkupSetupSecs,
                 "postJobLockDelaySecs", postJobSecs,
                 "nativeSwitchPulseSecs", pulseSecs,
@@ -393,6 +417,9 @@ public class StationController {
     public ResponseEntity<?> copyScreenOpened(
             @RequestBody(required = false) Map<String, Object> body,
             HttpServletRequest request) {
+        if (!isAuthorizedStationCaller(request)) {
+            return ResponseEntity.status(403).body(Map.of("error", "Unauthorized station caller"));
+        }
         String printerCode = (body != null && body.get("printerCode") != null) ? body.get("printerCode").toString() : null;
         if (printerCode == null && body != null && body.get("terminalId") != null) {
             printerCode = body.get("terminalId").toString();
@@ -429,6 +456,9 @@ public class StationController {
     public ResponseEntity<?> restoreScreen(
             @RequestBody(required = false) Map<String, Object> body,
             HttpServletRequest request) {
+        if (!isAuthorizedStationCaller(request)) {
+            return ResponseEntity.status(403).body(Map.of("error", "Unauthorized station caller"));
+        }
         String printerCode = (body != null && body.get("printerCode") != null) ? body.get("printerCode").toString() : null;
         String printerIp = (body != null && body.get("printerIp") != null) ? body.get("printerIp").toString() : null;
         String clientIp = request.getRemoteAddr();
@@ -586,6 +616,9 @@ public class StationController {
     public ResponseEntity<?> autoLockDevice(
             @RequestBody(required = false) Map<String, Object> body,
             HttpServletRequest request) {
+        if (!isAuthorizedStationCaller(request)) {
+            return ResponseEntity.status(403).body(Map.of("error", "Unauthorized station caller"));
+        }
         String printerCode = (body != null && body.get("printerCode") != null) ? body.get("printerCode").toString() : null;
         if (printerCode == null && body != null && body.get("terminalId") != null) {
             printerCode = body.get("terminalId").toString();
@@ -675,9 +708,12 @@ public class StationController {
         }
         if (printerOpt.isPresent()) {
             PrinterEntity p = printerOpt.get();
-            boolean hasActiveSession = copyTrackingService.hasActiveSession(p.getIpAddress());
+            String sessionIp = copyTrackingService.hasActiveSession(p.getIpAddress())
+                    ? p.getIpAddress()
+                    : ((clientIp != null && copyTrackingService.hasActiveSession(clientIp)) ? clientIp : p.getIpAddress());
+            boolean hasActiveSession = copyTrackingService.hasActiveSession(sessionIp);
             if (hasActiveSession) {
-                copyTrackingService.updateSessionHeartbeat(p.getIpAddress());
+                copyTrackingService.updateSessionHeartbeat(sessionIp);
             } else {
                 try {
                     HttpSession existing = request.getSession(false);
@@ -688,7 +724,7 @@ public class StationController {
             }
             boolean userActivity = body != null && "true".equalsIgnoreCase(body.get("userActivity"));
             if (hasActiveSession && userActivity) {
-                copyTrackingService.extendWalkUpActivity(p.getIpAddress());
+                copyTrackingService.extendWalkUpActivity(sessionIp);
             }
             boolean checkBusy = body != null && "true".equalsIgnoreCase(body.get("checkBusy"));
             boolean printerBusy = hasActiveSession && checkBusy && copyTrackingService.isPrinterHardwareBusy(p.getIpAddress());
@@ -716,5 +752,21 @@ public class StationController {
     @GetMapping("/branding")
     public ResponseEntity<?> getBranding() {
         return ResponseEntity.ok(systemSettingsService.getPublicBranding());
+    }
+
+    /**
+     * Authorizes station control requests only from an authenticated user session,
+     * local loopback (server/kiosk simulation), or a registered MFP IP address.
+     */
+    private boolean isAuthorizedStationCaller(HttpServletRequest request) {
+        HttpSession session = request.getSession(false);
+        if (session != null && session.getAttribute(AuthService.SESSION_USER_KEY) != null) {
+            return true;
+        }
+        String remoteAddr = request.getRemoteAddr();
+        if ("127.0.0.1".equals(remoteAddr) || "::1".equals(remoteAddr) || "0:0:0:0:0:0:0:1".equals(remoteAddr)) {
+            return true;
+        }
+        return remoteAddr != null && printerRepository.findByIpAddress(remoteAddr.trim()).isPresent();
     }
 }

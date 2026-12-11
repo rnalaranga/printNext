@@ -114,6 +114,9 @@ public class SimulationService {
      * Ingests a real print job intercepted from the Windows Print Spooler.
      * Auto-registers the user identity (SID & username) if not previously enrolled.
      */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private SpoolParserService spoolParserService;
+
     @Transactional
     public JobDto ingestWindowsSpoolJob(com.rr.secureprint.dto.SpoolIngestRequest request) throws IOException {
         // PaperCut MF Style: Resolve user identity from AD / Windows Local / JIT provision
@@ -129,6 +132,10 @@ public class SimulationService {
             throw new IllegalArgumentException("Cannot ingest Windows print job: authentic driver spool bytes (.SPL) were not provided.");
         }
 
+        SpoolParserService.SpoolMetadata meta = (spoolParserService != null)
+                ? spoolParserService.parseSpoolStream(spoolData, request.pageCount(), 1, request.color(), request.duplex())
+                : new SpoolParserService.SpoolMetadata(Math.max(1, request.pageCount()), 1, request.color(), request.duplex());
+
         SpoolStorageService.StoredFileResult stored =
                 spoolStorageService.storeSpoolData(spoolData, "win_spool_" + user.getUsername());
 
@@ -142,10 +149,10 @@ public class SimulationService {
                 user.getUserSid(),
                 user.getUsername(),
                 request.documentName(),
-                request.pageCount(),
-                request.color(),
-                request.duplex(),
-                1,
+                meta.pageCount(),
+                meta.color(),
+                meta.duplex(),
+                meta.copies(),
                 sizeBytes,
                 stored.absolutePath(),
                 stored.sha256(),

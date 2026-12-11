@@ -198,6 +198,21 @@ public class JobService {
             }
         }
 
+        // 3.2 Self-heal any suspended/stalled error job (e.g. PaperSizeMismatch waiting in BypassFeeder)
+        // that would block valid tray jobs queued behind it on Toshiba controllers.
+        if (toshibaEwbService != null && targetPrinter != null && targetPrinter.isToshibaEwbSupported()
+                && !"BYPASS".equalsIgnoreCase(drawer)) {
+            int cleared = toshibaEwbService.cancelSuspendedPrintJobs(
+                    targetPrinter.getIpAddress(), targetPrinter.getAdminUsername(), targetPrinter.getAdminPassword());
+            if (cleared > 0) {
+                LOGGER.warning("[QUEUE SELF-HEAL] Cleared " + cleared + " suspended job(s) on "
+                        + targetPrinter.getIpAddress() + " before releasing job " + id);
+                auditService.logEvent("QUEUE_STUCK_CLEARED", user.getUserSid(), user.getUsername(), id,
+                        targetPrinter.getPrinterCode(), clientIp,
+                        "Auto-cleared " + cleared + " suspended blocker job(s) from Toshiba print queue", "WARNING");
+            }
+        }
+
         // 4. Retrieve authentic spool bytes (.SPL or simulated data)
         byte[] spoolBytes;
         try {
@@ -216,11 +231,17 @@ public class JobService {
         // 5. Adapt authentic spool data for selected drawer and paper size (if requested)
         byte[] transmitBytes = adaptSpoolForDrawerAndSize(spoolBytes, drawer, paperSize);
 
-        // 5.5 Temporarily unlock printer hardware for authenticated RAW print release
-        if (toshibaEwbService != null && targetPrinter != null && targetPrinter.getIpAddress() != null) {
+        // 5.5 Temporarily unlock printer hardware for authenticated RAW print release (Toshiba EWB only)
+        // Use force=false so if login already pre-unlocked this Toshiba, release proceeds immediately without 13s CWS roundtrip
+        if (toshibaEwbService != null && targetPrinter != null && targetPrinter.getIpAddress() != null && targetPrinter.isToshibaEwbSupported()) {
             toshibaEwbService.setCopyRestriction(targetPrinter.getIpAddress(),
-                    targetPrinter.getAdminUsername(), targetPrinter.getAdminPassword(), false, true);
+                    targetPrinter.getAdminUsername(), targetPrinter.getAdminPassword(), false, false);
         }
+
+        // 5.5 Capture pre-release hardware marker life count via SNMP for exact actual printed page verification
+        Long preReleaseLifeCount = (!rawSocketPrinterService.isSimulationMode() && snmpMonitoringService != null)
+                ? snmpMonitoringService.readMarkerLifeCount(targetPrinter).orElse(null)
+                : null;
 
         // 6. Transmit spool data directly to the physical printer where user is standing (Port 9100)
         RawSocketPrinterService.PrintTransmissionResult result =
@@ -231,12 +252,29 @@ public class JobService {
             job.setTargetPrinter(targetPrinter);
             job.setReleasedAt(Instant.now());
             job.setErrorMessage(null);
-            printJobRepository.save(job);
+            if (preReleaseLifeCount != null) {
+                job.setPreReleaseLifeCount(preReleaseLifeCount);
+            }
 
-            if (!result.simulated() && targetPrinter != null) {
+            int basePages = job.getPageCount() > 0 ? job.getPageCount() : 1;
+            int copies = Math.max(1, job.getCopies());
+            int sizeMult = ((paperSize != null && paperSize.toUpperCase().contains("A3"))
+                    || (drawer != null && drawer.toUpperCase().contains("DRAWER2"))) ? 2 : 1;
+            int estimatedPages = basePages * copies * sizeMult;
+
+            if (result.simulated()) {
+                job.setActualPrintedPages(estimatedPages);
+                printJobRepository.save(job);
+                user.setPrintCount(user.getPrintCount() + estimatedPages);
+                userRepository.save(user);
+            } else {
+                printJobRepository.save(job);
                 final UUID jobId = job.getId();
+                final Long userId = user.getId();
                 final PrinterEntity printerRef = targetPrinter;
                 final String drawerRef = drawer;
+                final Long preLifeRef = preReleaseLifeCount;
+                final int estimatedRef = estimatedPages;
                 java.util.concurrent.CompletableFuture.runAsync(() -> {
                     try {
                         Thread.sleep(3000);
@@ -244,14 +282,9 @@ public class JobService {
                             if (snmpMonitoringService != null && !"BYPASS".equalsIgnoreCase(drawerRef)) {
                                 SnmpMonitoringService.HardwareReadiness readiness = snmpMonitoringService.checkPrinterHardwareReadiness(printerRef, drawerRef);
                                 if (!readiness.isReady()) {
-                                    printJobRepository.findById(jobId).ifPresent(j -> {
-                                        if (j.getStatus() == JobStatus.RELEASING) {
-                                            j.setStatus(JobStatus.HELD);
-                                            j.setErrorMessage(readiness.reason() + " - Tap Print to retry or use another printer");
-                                            printJobRepository.save(j);
-                                        }
-                                    });
-                                    if (toshibaEwbService != null && printerRef.getIpAddress() != null) {
+                                    finalizeActualPrintedCount(jobId, userId, printerRef, preLifeRef, estimatedRef, false,
+                                            readiness.reason() + " - Tap Print to retry or use another printer", clientIp);
+                                    if (toshibaEwbService != null && printerRef.getIpAddress() != null && printerRef.isToshibaEwbSupported()) {
                                         toshibaEwbService.clearJobLogs(printerRef.getIpAddress(),
                                                 printerRef.getAdminUsername(), printerRef.getAdminPassword());
                                     }
@@ -260,16 +293,13 @@ public class JobService {
                             }
                             boolean busy = (copyTrackingService != null && copyTrackingService.isPrinterHardwareBusy(printerRef.getIpAddress()));
                             if (!busy) {
-                                printJobRepository.findById(jobId).ifPresent(j -> {
-                                    if (j.getStatus() == JobStatus.RELEASING) {
-                                        j.setStatus(JobStatus.COMPLETED);
-                                        j.setErrorMessage(null);
-                                        printJobRepository.save(j);
+                                finalizeActualPrintedCount(jobId, userId, printerRef, preLifeRef, estimatedRef, true, null, clientIp);
+                                boolean userStillLoggedIn = (copyTrackingService != null && copyTrackingService.hasActiveSession(printerRef.getIpAddress()));
+                                if (toshibaEwbService != null && printerRef.getIpAddress() != null && printerRef.isToshibaEwbSupported()) {
+                                    if (!userStillLoggedIn) {
+                                        toshibaEwbService.setCopyRestriction(printerRef.getIpAddress(),
+                                                printerRef.getAdminUsername(), printerRef.getAdminPassword(), true, true);
                                     }
-                                });
-                                if (toshibaEwbService != null && printerRef.getIpAddress() != null) {
-                                    toshibaEwbService.setCopyRestriction(printerRef.getIpAddress(),
-                                            printerRef.getAdminUsername(), printerRef.getAdminPassword(), true, true);
                                     toshibaEwbService.clearJobLogs(printerRef.getIpAddress(),
                                             printerRef.getAdminUsername(), printerRef.getAdminPassword());
                                 }
@@ -278,28 +308,15 @@ public class JobService {
                             Thread.sleep(2000);
                         }
                         // Fallback after 120s
-                        printJobRepository.findById(jobId).ifPresent(j -> {
-                            if (j.getStatus() == JobStatus.RELEASING) {
-                                j.setStatus(JobStatus.COMPLETED);
-                                printJobRepository.save(j);
-                            }
-                        });
+                        finalizeActualPrintedCount(jobId, userId, printerRef, preLifeRef, estimatedRef, true, null, clientIp);
                     } catch (Exception ignored) {}
                 });
             }
 
-            // Increment user's central print count (pageCount * copies; A4/smaller=1x, A3=2x)
-            int basePages = job.getPageCount() > 0 ? job.getPageCount() : 1;
-            int copies = Math.max(1, job.getCopies());
-            int sizeMult = ((paperSize != null && paperSize.toUpperCase().contains("A3"))
-                    || (drawer != null && drawer.toUpperCase().contains("DRAWER2"))) ? 2 : 1;
-            int countedPages = basePages * copies * sizeMult;
-            user.setPrintCount(user.getPrintCount() + countedPages);
-            userRepository.save(user);
-
-            // Clean up Windows spooler queue if this was an authentic intercepted Windows job
+            // Clean up Windows spooler queue asynchronously if this was an authentic intercepted Windows job
             if (job.getWindowsJobId() != null) {
-                windowsQueueService.cancelWindowsJob(job.getWindowsJobId());
+                final Integer winJobId = job.getWindowsJobId();
+                java.util.concurrent.CompletableFuture.runAsync(() -> windowsQueueService.cancelWindowsJob(winJobId));
             }
 
             auditService.logEvent("JOB_RELEASED", user.getUserSid(), user.getUsername(), id,
@@ -312,7 +329,7 @@ public class JobService {
                 return ReleaseResponse.simulatedSuccess(id, job.getDocumentName(),
                         targetPrinter.getPrinterCode(), targetPrinter.getName());
             } else {
-                if (toshibaEwbService != null && targetPrinter != null && targetPrinter.getIpAddress() != null) {
+                if (toshibaEwbService != null && targetPrinter != null && targetPrinter.getIpAddress() != null && targetPrinter.isToshibaEwbSupported()) {
                     String pIp = targetPrinter.getIpAddress();
                     String pUser = targetPrinter.getAdminUsername();
                     String pPass = targetPrinter.getAdminPassword();
@@ -478,23 +495,46 @@ public class JobService {
             }
         }
 
-        // 2. PCL XL MediaSize Patching (C8 C1 02 00 41 34 F8 25 for A4, C8 C1 02 00 41 33 F8 25 for A3, etc.)
+        // 2. PCL XL MediaSize Patching (C8 C1 <lenLo> <lenHi> <ascii...> F8 25)
+        // Supports variable-length media sizes (e.g. "JIS B4" -> "A4", "Letter" -> "A4", "A4" -> "A3").
         if (targetPaperSize != null && !"AUTO".equalsIgnoreCase(targetPaperSize.trim()) && !"ORIGINAL".equalsIgnoreCase(targetPaperSize.trim())) {
             String sizeUpper = targetPaperSize.trim().toUpperCase();
-            for (int i = 6; i < modified.length - 1; i++) {
-                if ((modified[i] & 0xFF) == 0xF8 && (modified[i + 1] & 0xFF) == 0x25) {
-                    if ((modified[i - 6] & 0xFF) == 0xC8 && (modified[i - 5] & 0xFF) == 0xC1 &&
-                        (modified[i - 4] & 0xFF) == 0x02 && (modified[i - 3] & 0xFF) == 0x00) {
-                        if ("A4".equals(sizeUpper)) {
-                            modified[i - 2] = 'A';
-                            modified[i - 1] = '4';
-                            LOGGER.info("[PAPER SIZE OVERRIDE] Setting PCL XL MediaSize to A4 at offset " + (i - 2));
-                        } else if ("A3".equals(sizeUpper)) {
-                            modified[i - 2] = 'A';
-                            modified[i - 1] = '3';
-                            LOGGER.info("[PAPER SIZE OVERRIDE] Setting PCL XL MediaSize to A3 at offset " + (i - 2));
+            String canonicalSize = switch (sizeUpper) {
+                case "A4" -> "A4";
+                case "A3" -> "A3";
+                case "LETTER" -> "Letter";
+                case "LEGAL" -> "Legal";
+                default -> null;
+            };
+            if (canonicalSize != null) {
+                byte[] replBytes = canonicalSize.getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
+                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream(modified.length);
+                int lastCopied = 0;
+                boolean patchedAny = false;
+                for (int i = 5; i < modified.length - 1; i++) {
+                    if ((modified[i] & 0xFF) == 0xF8 && (modified[i + 1] & 0xFF) == 0x25) {
+                        for (int len = 1; len <= 32 && i - 4 - len >= lastCopied; len++) {
+                            int hdr = i - 4 - len;
+                            if ((modified[hdr] & 0xFF) == 0xC8 && (modified[hdr + 1] & 0xFF) == 0xC1
+                                    && (modified[hdr + 2] & 0xFF) == len && (modified[hdr + 3] & 0xFF) == 0x00) {
+                                out.write(modified, lastCopied, hdr - lastCopied);
+                                out.write(0xC8);
+                                out.write(0xC1);
+                                out.write(replBytes.length & 0xFF);
+                                out.write(0x00);
+                                out.write(replBytes, 0, replBytes.length);
+                                lastCopied = i;
+                                patchedAny = true;
+                                LOGGER.info("[PAPER SIZE OVERRIDE] Setting PCL XL MediaSize (len " + len + " -> " + replBytes.length
+                                        + ") to " + canonicalSize + " at offset " + (hdr + 4));
+                                break;
+                            }
                         }
                     }
+                }
+                if (patchedAny) {
+                    out.write(modified, lastCopied, modified.length - lastCopied);
+                    modified = out.toByteArray();
                 }
             }
         }
@@ -508,6 +548,76 @@ public class JobService {
                 .findFirst()
                 .or(() -> printerRepository.findByIsActiveTrue().stream().findFirst())
                 .orElseGet(() -> new PrinterEntity("TOSHIBA-3518A-HQ", "Toshiba e-STUDIO 3518A", "192.168.1.150", 9100, "HQ Office", "Toshiba e-STUDIO 3518A", false, true));
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private io.micrometer.core.instrument.MeterRegistry meterRegistry;
+
+    /**
+     * Verifies the actual number of physical pages printed out using SNMP prtMarkerLifeCount delta
+     * (post - pre) and updates user printCount and job.actualPrintedPages accurately.
+     */
+    protected void finalizeActualPrintedCount(UUID jobId, Long userId, PrinterEntity printer,
+                                              Long preLifeCount, int estimatedPages,
+                                              boolean completed, String holdErrorMessage, String clientIp) {
+        Long postLifeCount = (snmpMonitoringService != null)
+                ? snmpMonitoringService.readMarkerLifeCount(printer).orElse(null)
+                : null;
+
+        printJobRepository.findById(jobId).ifPresent(j -> {
+            if (j.getStatus() != JobStatus.RELEASING) {
+                return;
+            }
+
+            int previousActual = j.getActualPrintedPages() != null ? j.getActualPrintedPages() : 0;
+            int deltaPages = 0;
+            boolean verifiedByHardware = false;
+            if (preLifeCount != null && postLifeCount != null && postLifeCount > preLifeCount) {
+                deltaPages = (int) Math.min(Integer.MAX_VALUE, postLifeCount - preLifeCount);
+                j.setPostReleaseLifeCount(postLifeCount);
+                verifiedByHardware = true;
+            } else if (completed) {
+                deltaPages = Math.max(0, estimatedPages - previousActual);
+            }
+
+            j.setActualPrintedPages(previousActual + deltaPages);
+
+            if (completed) {
+                j.setStatus(JobStatus.COMPLETED);
+                j.setErrorMessage(null);
+            } else {
+                j.setStatus(JobStatus.HELD);
+                j.setErrorMessage(holdErrorMessage);
+            }
+            printJobRepository.save(j);
+
+            if (deltaPages > 0 && userId != null) {
+                final int increment = deltaPages;
+                userRepository.findById(userId).ifPresent(u -> {
+                    u.setPrintCount(u.getPrintCount() + increment);
+                    userRepository.save(u);
+                });
+                if (meterRegistry != null) {
+                    meterRegistry.counter("nexprint.pages.actual_printed").increment(deltaPages);
+                }
+            }
+
+            if (meterRegistry != null) {
+                meterRegistry.counter(completed ? "nexprint.jobs.completed" : "nexprint.jobs.held_on_hardware_error").increment();
+            }
+
+            auditService.logEvent(
+                    completed ? "ACTUAL_PRINT_VERIFIED" : "PRINT_INTERRUPTED_PARTIAL",
+                    j.getUserSid(), j.getUsername(), jobId,
+                    printer != null ? printer.getPrinterCode() : null,
+                    clientIp,
+                    (verifiedByHardware ? "Hardware SNMP verified " : "Estimated ")
+                            + deltaPages + " actual printed page(s) (estimated=" + estimatedPages
+                            + (preLifeCount != null ? ", preCounter=" + preLifeCount : "")
+                            + (postLifeCount != null ? ", postCounter=" + postLifeCount : "") + ")",
+                    completed ? "SUCCESS" : "WARNING"
+            );
+        });
     }
 
     @org.springframework.scheduling.annotation.Scheduled(fixedDelay = 60000, initialDelay = 30000)

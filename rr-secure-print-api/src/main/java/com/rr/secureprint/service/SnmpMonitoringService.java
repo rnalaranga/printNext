@@ -768,6 +768,23 @@ public class SnmpMonitoringService {
         return "Office Floor";
     }
 
+    /**
+     * Reads the hardware prtMarkerLifeCount (RFC 3805 OID 1.3.6.1.2.1.43.10.2.1.4.1.1) via SNMP
+     * so print release accounting can verify the exact number of physical pages printed out.
+     */
+    public Optional<Long> readMarkerLifeCount(PrinterEntity printer) {
+        if (printer == null || printer.getIpAddress() == null || printer.getIpAddress().isBlank()) {
+            return Optional.empty();
+        }
+        try {
+            SnmpClient.SnmpItem lifeItem = SnmpClient.query(printer.getIpAddress().trim(), "public", "1.3.6.1.2.1.43.10.2.1.4.1.1", false, 800);
+            if (lifeItem != null && lifeItem.getValue() != null && lifeItem.getValue().matches("\\d+")) {
+                return Optional.of(Long.parseLong(lifeItem.getValue()));
+            }
+        } catch (Exception ignored) {}
+        return Optional.empty();
+    }
+
     private String inferDepartment(String loc, String name) {
         String combined = ((loc != null ? loc : "") + " " + (name != null ? name : "")).toLowerCase();
         if (combined.contains("finance") || combined.contains("account")) return "Finance & Accounts";

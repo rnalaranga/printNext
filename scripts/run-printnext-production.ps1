@@ -14,6 +14,20 @@ if (-not (Test-Path $jarPath)) {
     exit 1
 }
 
+# Single-instance guard: prevent duplicate crash-looping runners on the same port
+$existingRunner = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+    Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like "*run-printnext-production.ps1*" -and $_.CommandLine -like "*$Port*" }
+if ($existingRunner) {
+    Write-Warning "Another run-printnext-production.ps1 instance is already running for port $Port (PID $($existingRunner.ProcessId -join ', ')). Exiting."
+    exit 1
+}
+
+$portInUse = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue
+if ($portInUse) {
+    Write-Warning "Port $Port is already in use by PID $($portInUse.OwningProcess -join ', '). Exiting."
+    exit 1
+}
+
 Write-Host "==========================================================" -ForegroundColor Green
 Write-Host "    printNext - 24/7 High-Availability Service Runner      " -ForegroundColor Green
 Write-Host "==========================================================" -ForegroundColor Green

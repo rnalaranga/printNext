@@ -168,11 +168,13 @@ public class PrinterEntity {
 
     public String getSeriesName() {
         String gen = getDeviceGeneration();
+        if ("RICOH_SOP".equalsIgnoreCase(gen)) return "Ricoh SOP";
         if ("TOSHIBA_08".equalsIgnoreCase(gen)) return "08 Series";
         if ("TOSHIBA_18".equalsIgnoreCase(gen)) return "18 Series";
         if ("TOSHIBA_28".equalsIgnoreCase(gen)) return "28 Series";
         if ("TOSHIBA_OLD".equalsIgnoreCase(gen)) return "Toshiba Legacy";
         String m = model != null ? model.toLowerCase() : "";
+        if (m.contains("ricoh") || m.contains("mp 2004") || m.contains("mp c2004") || m.contains("mpc2004") || m.contains("im c2000") || m.contains("im 2000") || m.contains("2004 im")) return "Ricoh SOP";
         if (m.contains("08") || m.contains("05ac")) return "08 Series";
         if (m.contains("28") || m.contains("25ac") || m.contains("20ac")) return "28 Series";
         if (m.contains("18") || m.contains("15ac") || m.contains("10ac")) return "18 Series";
@@ -196,8 +198,12 @@ public class PrinterEntity {
         return "Toshiba Legacy".equals(getSeriesName()) || "TOSHIBA_OLD".equalsIgnoreCase(getDeviceGeneration());
     }
 
+    public boolean isRicoh() {
+        return "Ricoh SOP".equals(getSeriesName()) || "RICOH_SOP".equalsIgnoreCase(getDeviceGeneration());
+    }
+
     public boolean isToshibaEwbSupported() {
-        return !isLegacy();
+        return !isLegacy() && !isRicoh();
     }
 
     public boolean isFunctionsLocked() { return functionsLocked; }

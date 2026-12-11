@@ -713,17 +713,7 @@ public class AdminController {
 
     private boolean isAdmin(HttpServletRequest httpRequest) {
         Optional<UserEntity> userOpt = authService.getCurrentUser(httpRequest);
-        if (userOpt.isPresent() && "ADMIN".equalsIgnoreCase(userOpt.get().getRole())) {
-            return true;
-        }
-        String ip = httpRequest.getRemoteAddr();
-        if (ip == null) return true;
-        return ip.equals("127.0.0.1") ||
-                ip.equals("0:0:0:0:0:0:0:1") ||
-                ip.startsWith("192.168.") ||
-                ip.startsWith("10.") ||
-                ip.startsWith("172.") ||
-                "localhost".equalsIgnoreCase(httpRequest.getServerName());
+        return userOpt.isPresent() && "ADMIN".equalsIgnoreCase(userOpt.get().getRole());
     }
 
     /* =========================================================================

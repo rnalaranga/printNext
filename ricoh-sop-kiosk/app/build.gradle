@@ -1,0 +1,32 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.rr.secureprint.ricoh'
+    compileSdk 33
+
+    defaultConfig {
+        applicationId "com.rr.secureprint.ricoh"
+        minSdk 17
+        targetSdk 33
+        versionCode 1
+        versionName "1.0.0"
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}
+
+dependencies {
+    // Uses standard Android WebView & framework APIs for maximum compatibility
+    // across Ricoh SOP Gen 2 (Android 4.2/5.1) and Gen 2.5/3 (Android 7.1/10).
+}

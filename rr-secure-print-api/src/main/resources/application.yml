@@ -26,11 +26,16 @@ spring:
           must-revalidate: true
 
 app:
+  security:
+    simulation-public: ${SIMULATION_PUBLIC:false}
+    cors-allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:*,http://127.0.0.1:*,http://192.168.*:*,http://10.*:*,http://172.*:*}
   crypto:
     enabled: ${CRYPTO_ENABLED:true}
     secret-key: ${CRYPTO_SECRET_KEY:nexPrint-Enterprise-Master-Secret-2026-AES256-GCM-Key}
   spool:
     storage-dir: spool_data
+    agent-key: ${SPOOL_AGENT_KEY:nexPrint-Spool-Agent-2026}
+    allow-loopback: ${SPOOL_ALLOW_LOOPBACK:true}
   printer:
     simulation-mode: ${SIMULATION_MODE:false}
     connection-timeout-ms: 5000
@@ -39,9 +44,15 @@ app:
     ldap-url: ${LDAP_URL:ldap://127.0.0.1:389}
     domain: ${AD_DOMAIN:qoa.local}
     base-dn: ${AD_BASE_DN:DC=qoa,DC=local}
+  tls:
+    enabled: ${TLS_ENABLED:true}
+    https-port: ${HTTPS_PORT:8443}
+    keystore: ${TLS_KEYSTORE:classpath:nexprint-tls.p12}
+    keystore-password: ${TLS_KEYSTORE_PASSWORD:nexPrint-TLS-2026}
+    key-alias: ${TLS_KEY_ALIAS:nexprint}
 
 management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,metrics

@@ -14,7 +14,7 @@ param(
 )
 
 Write-Host "============================================================" -ForegroundColor Cyan
-Write-Host "  RR Secure Print — PostgreSQL Setup Helper" -ForegroundColor Cyan
+Write-Host "  RR Secure Print - PostgreSQL Setup Helper" -ForegroundColor Cyan
 Write-Host "============================================================" -ForegroundColor Cyan
 
 if ($Method -eq "status") {

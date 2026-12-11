@@ -1,0 +1,83 @@
+1<?xml version="1.0" encoding="utf-8"?>
+2<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+3    package="com.rr.secureprint.ricoh"
+4    android:versionCode="1"
+5    android:versionName="1.0.0" >
+6
+7    <uses-sdk
+8        android:minSdkVersion="17"
+9        android:targetSdkVersion="33" />
+10
+11    <uses-permission android:name="android.permission.INTERNET" />
+11-->C:\Users\Administrator\Documents\GitHub\printNext\ricoh-sop-kiosk\app\src\main\AndroidManifest.xml:4:5-67
+11-->C:\Users\Administrator\Documents\GitHub\printNext\ricoh-sop-kiosk\app\src\main\AndroidManifest.xml:4:22-64
+12    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+12-->C:\Users\Administrator\Documents\GitHub\printNext\ricoh-sop-kiosk\app\src\main\AndroidManifest.xml:5:5-79
+12-->C:\Users\Administrator\Documents\GitHub\printNext\ricoh-sop-kiosk\app\src\main\AndroidManifest.xml:5:22-76
+13    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+13-->C:\Users\Administrator\Documents\GitHub\printNext\ricoh-sop-kiosk\app\src\main\AndroidManifest.xml:6:5-81
+13-->C:\Users\Administrator\Documents\GitHub\printNext\ricoh-sop-kiosk\app\src\main\AndroidManifest.xml:6:22-78
+14    <uses-permission android:name="android.permission.REORDER_TASKS" />
+14-->C:\Users\Administrator\Documents\GitHub\printNext\ricoh-sop-kiosk\app\src\main\AndroidManifest.xml:7:5-72
+14-->C:\Users\Administrator\Documents\GitHub\printNext\ricoh-sop-kiosk\app\src\main\AndroidManifest.xml:7:22-69
+15
+16    <application
+16-->C:\Users\Administrator\Documents\GitHub\printNext\ricoh-sop-kiosk\app\src\main\AndroidManifest.xml:9:5-37:19
+17        android:allowBackup="false"
+17-->C:\Users\Administrator\Documents\GitHub\printNext\ricoh-sop-kiosk\app\src\main\AndroidManifest.xml:10:9-36
+18        android:debuggable="true"
+19        android:extractNativeLibs="true"
+20        android:label="printNext Kiosk"
+20-->C:\Users\Administrator\Documents\GitHub\printNext\ricoh-sop-kiosk\app\src\main\AndroidManifest.xml:11:9-40
+21        android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
+21-->C:\Users\Administrator\Documents\GitHub\printNext\ricoh-sop-kiosk\app\src\main\AndroidManifest.xml:13:9-67
+22        android:usesCleartextTraffic="true" >
+22-->C:\Users\Administrator\Documents\GitHub\printNext\ricoh-sop-kiosk\app\src\main\AndroidManifest.xml:12:9-44
+23        <activity
+23-->C:\Users\Administrator\Documents\GitHub\printNext\ricoh-sop-kiosk\app\src\main\AndroidManifest.xml:15:9-27:20
+24            android:name="com.rr.secureprint.ricoh.MainActivity"
+24-->C:\Users\Administrator\Documents\GitHub\printNext\ricoh-sop-kiosk\app\src\main\AndroidManifest.xml:16:13-41
+25            android:configChanges="orientation|screenSize|keyboardHidden"
+25-->C:\Users\Administrator\Documents\GitHub\printNext\ricoh-sop-kiosk\app\src\main\AndroidManifest.xml:20:13-74
+26            android:exported="true"
+26-->C:\Users\Administrator\Documents\GitHub\printNext\ricoh-sop-kiosk\app\src\main\AndroidManifest.xml:17:13-36
+27            android:launchMode="singleTask"
+27-->C:\Users\Administrator\Documents\GitHub\printNext\ricoh-sop-kiosk\app\src\main\AndroidManifest.xml:18:13-44
+28            android:screenOrientation="landscape" >
+28-->C:\Users\Administrator\Documents\GitHub\printNext\ricoh-sop-kiosk\app\src\main\AndroidManifest.xml:19:13-50
+29            <intent-filter>
+29-->C:\Users\Administrator\Documents\GitHub\printNext\ricoh-sop-kiosk\app\src\main\AndroidManifest.xml:21:13-26:29
+30                <action android:name="android.intent.action.MAIN" />
+30-->C:\Users\Administrator\Documents\GitHub\printNext\ricoh-sop-kiosk\app\src\main\AndroidManifest.xml:22:17-69
+30-->C:\Users\Administrator\Documents\GitHub\printNext\ricoh-sop-kiosk\app\src\main\AndroidManifest.xml:22:25-66
+31
+32                <category android:name="android.intent.category.LAUNCHER" />
+32-->C:\Users\Administrator\Documents\GitHub\printNext\ricoh-sop-kiosk\app\src\main\AndroidManifest.xml:23:17-77
+32-->C:\Users\Administrator\Documents\GitHub\printNext\ricoh-sop-kiosk\app\src\main\AndroidManifest.xml:23:27-74
+33                <category android:name="android.intent.category.HOME" />
+33-->C:\Users\Administrator\Documents\GitHub\printNext\ricoh-sop-kiosk\app\src\main\AndroidManifest.xml:24:17-73
+33-->C:\Users\Administrator\Documents\GitHub\printNext\ricoh-sop-kiosk\app\src\main\AndroidManifest.xml:24:27-70
+34                <category android:name="android.intent.category.DEFAULT" />
+34-->C:\Users\Administrator\Documents\GitHub\printNext\ricoh-sop-kiosk\app\src\main\AndroidManifest.xml:25:17-76
+34-->C:\Users\Administrator\Documents\GitHub\printNext\ricoh-sop-kiosk\app\src\main\AndroidManifest.xml:25:27-73
+35            </intent-filter>
+36        </activity>
+37
+38        <receiver
+38-->C:\Users\Administrator\Documents\GitHub\printNext\ricoh-sop-kiosk\app\src\main\AndroidManifest.xml:29:9-36:20
+39            android:name="com.rr.secureprint.ricoh.BootReceiver"
+39-->C:\Users\Administrator\Documents\GitHub\printNext\ricoh-sop-kiosk\app\src\main\AndroidManifest.xml:30:13-41
+40            android:enabled="true"
+40-->C:\Users\Administrator\Documents\GitHub\printNext\ricoh-sop-kiosk\app\src\main\AndroidManifest.xml:31:13-35
+41            android:exported="true" >
+41-->C:\Users\Administrator\Documents\GitHub\printNext\ricoh-sop-kiosk\app\src\main\AndroidManifest.xml:32:13-36
+42            <intent-filter>
+42-->C:\Users\Administrator\Documents\GitHub\printNext\ricoh-sop-kiosk\app\src\main\AndroidManifest.xml:33:13-35:29
+43                <action android:name="android.intent.action.BOOT_COMPLETED" />
+43-->C:\Users\Administrator\Documents\GitHub\printNext\ricoh-sop-kiosk\app\src\main\AndroidManifest.xml:34:17-79
+43-->C:\Users\Administrator\Documents\GitHub\printNext\ricoh-sop-kiosk\app\src\main\AndroidManifest.xml:34:25-76
+44            </intent-filter>
+45        </receiver>
+46    </application>
+47
+48</manifest>

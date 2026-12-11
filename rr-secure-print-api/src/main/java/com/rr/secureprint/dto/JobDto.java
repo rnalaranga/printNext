@@ -26,7 +26,8 @@ public record JobDto(
         String targetPrinterCode,
         String targetPrinterName,
         boolean simulated,
-        String errorMessage
+        String errorMessage,
+        Integer actualPrintedPages
 ) {
     public static JobDto fromEntity(PrintJob job) {
         String printerCode = job.getTargetPrinter() != null ? job.getTargetPrinter().getPrinterCode() : "VIRTUAL-QUEUE";
@@ -53,7 +54,8 @@ public record JobDto(
                 printerCode,
                 printerName,
                 isSimulated,
-                job.getErrorMessage()
+                job.getErrorMessage(),
+                job.getActualPrintedPages()
         );
     }
 

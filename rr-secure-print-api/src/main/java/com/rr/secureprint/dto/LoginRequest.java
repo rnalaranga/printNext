@@ -6,10 +6,15 @@ public record LoginRequest(
         String pin,
         String badgeId,
         String printerIp,
-        String printerCode
+        String printerCode,
+        String encryptedPayload
 ) {
     public LoginRequest(String username, String password, String pin, String badgeId) {
-        this(username, password, pin, badgeId, null, null);
+        this(username, password, pin, badgeId, null, null, null);
+    }
+
+    public LoginRequest(String username, String password, String pin, String badgeId, String printerIp, String printerCode) {
+        this(username, password, pin, badgeId, printerIp, printerCode, null);
     }
 
     public boolean hasPin() {

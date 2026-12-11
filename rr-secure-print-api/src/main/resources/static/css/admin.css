@@ -2363,6 +2363,202 @@ body, button, input, select, textarea, optgroup {
   width: 100%;
 }
 
+/* Live Print Monitoring Feed Panel (TV Wall & NOC) */
+.noc-live-print-panel {
+  background: #FFFFFF;
+  border: 1px solid #E2E8F0;
+  border-radius: 14px;
+  padding: 16px 20px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.04);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.noc-live-print-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.noc-print-stat-chip {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+}
+.noc-print-stat-chip.chip-held   { background: #FEF3C7; color: #92400E; border-color: #FDE68A; }
+.noc-print-stat-chip.chip-active { background: #EDE9FE; color: #6D28D9; border-color: #DDD6FE; }
+.noc-print-stat-chip.chip-done   { background: #DCFCE7; color: #166534; border-color: #BBF7D0; }
+.noc-print-stat-chip.chip-err    { background: #FEE2E2; color: #991B1B; border-color: #FECACA; }
+
+.noc-live-print-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.noc-live-print-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.noc-live-print-table th {
+  text-align: left;
+  padding: 8px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  color: #64748B;
+  border-bottom: 1px solid #E2E8F0;
+  background: #F8FAFC;
+}
+
+.noc-live-print-table td {
+  padding: 9px 10px;
+  border-bottom: 1px solid #F1F5F9;
+  color: #0F172A;
+  vertical-align: middle;
+}
+
+.noc-print-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+}
+.noc-print-badge.status-held      { background: #FEF3C7; color: #92400E; border: 1px solid #FDE68A; }
+.noc-print-badge.status-releasing { background: #EDE9FE; color: #6D28D9; border: 1px solid #C4B5FD; }
+.noc-print-badge.status-completed { background: #DCFCE7; color: #166534; border: 1px solid #BBF7D0; }
+.noc-print-badge.status-failed    { background: #FEE2E2; color: #991B1B; border: 1px solid #FECACA; }
+.noc-print-badge.status-muted     { background: #F1F5F9; color: #475569; border: 1px solid #E2E8F0; }
+
+/* Animated Live Print Stage & Row Effects */
+.noc-print-anim-stage {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  border: 1px solid #DDD6FE;
+  background: linear-gradient(135deg, #F5F3FF 0%, #EFF6FF 100%);
+  transition: all 0.35s ease;
+}
+
+.noc-print-anim-stage.is-idle {
+  border-color: #E2E8F0;
+  background: linear-gradient(135deg, #F8FAFC 0%, #F1F5F9 100%);
+}
+
+.noc-printer-anim-icon {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  background: #FFFFFF;
+  border: 1px solid #C4B5FD;
+  color: #6D28D9;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  overflow: hidden;
+  box-shadow: 0 2px 8px rgba(109, 40, 217, 0.14);
+}
+
+.noc-print-anim-stage.is-idle .noc-printer-anim-icon {
+  border-color: #CBD5E1;
+  color: #3B82F6;
+  box-shadow: none;
+}
+
+.noc-paper-sheet {
+  position: absolute;
+  width: 16px;
+  height: 12px;
+  background: #EDE9FE;
+  border: 1.5px solid #7C3AED;
+  border-radius: 2px;
+  bottom: 4px;
+  opacity: 0;
+}
+
+.noc-print-anim-stage:not(.is-idle) .noc-paper-sheet {
+  animation: nocPaperFeed 1.3s ease-in-out infinite;
+}
+
+.noc-print-anim-stage:not(.is-idle) .noc-printer-anim-icon {
+  animation: nocPrinterPulse 1.4s ease-in-out infinite;
+}
+
+.noc-print-progress-track {
+  width: 100%;
+  height: 5px;
+  background: #E2E8F0;
+  border-radius: 999px;
+  overflow: hidden;
+  margin-top: 7px;
+}
+
+.noc-print-progress-bar {
+  height: 100%;
+  width: 38%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #7C3AED, #2563EB, #10B981);
+  animation: nocPrintSweep 1.6s ease-in-out infinite;
+}
+
+.noc-print-anim-stage.is-idle .noc-print-progress-bar {
+  width: 22%;
+  opacity: 0.45;
+  animation: nocPrintSweep 3.5s ease-in-out infinite;
+}
+
+.noc-live-print-table tbody tr {
+  animation: nocRowSlideIn 0.35s ease-out;
+}
+
+.noc-live-print-table tr.noc-print-row-active {
+  background: linear-gradient(90deg, #F5F3FF, #EFF6FF, #F5F3FF);
+  background-size: 200% 100%;
+  animation: nocActiveRowShimmer 2.2s linear infinite;
+}
+
+@keyframes nocPaperFeed {
+  0%   { transform: translateY(-14px); opacity: 0; }
+  30%  { opacity: 1; }
+  85%  { transform: translateY(10px); opacity: 1; }
+  100% { transform: translateY(14px); opacity: 0; }
+}
+
+@keyframes nocPrinterPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(124, 58, 237, 0.35); }
+  50%      { box-shadow: 0 0 0 8px rgba(124, 58, 237, 0); }
+}
+
+@keyframes nocPrintSweep {
+  0%   { transform: translateX(-110%); }
+  100% { transform: translateX(300%); }
+}
+
+@keyframes nocRowSlideIn {
+  from { opacity: 0; transform: translateY(-6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes nocActiveRowShimmer {
+  0%   { background-position: 0% 50%; }
+  100% { background-position: 200% 50%; }
+}
+
 /* Crisp Light Header Bar */
 .noc-header-bar {
   background: #FFFFFF;
@@ -3247,8 +3443,8 @@ body.noc-fullscreen-active .admin-body {
 
 .card, .table-card {
   border: 1px solid var(--border) !important;
-  box-shadow: none !important;
-  border-radius: 0px !important;
+  box-shadow: var(--shadow-xs) !important;
+  border-radius: var(--radius-md) !important;
 }
 
 .page-view table thead th {
@@ -3273,12 +3469,12 @@ body.noc-fullscreen-active .admin-body {
 }
 
 .form-input, .form-select, .form-control {
-  border-radius: 0px !important;
+  border-radius: var(--radius-md) !important;
   border-color: #CBD5E1 !important;
 }
 
 .btn {
-  border-radius: 0px !important;
+  border-radius: var(--radius-md) !important;
   font-weight: 600 !important;
 }
 
@@ -3320,7 +3516,7 @@ body.noc-fullscreen-active .admin-body {
 
 .sidebar-item {
   color: #475569 !important;
-  border-radius: 0px !important;
+  border-radius: var(--radius-md) !important;
   padding: 9px 12px !important;
   margin: 1px 0 !important;
   border-left: none !important;
@@ -3368,7 +3564,7 @@ body.noc-fullscreen-active .admin-body {
    FLAT FROSTED-GLASS BUTTON SYSTEM (0PX RADIUS, NO BEVEL)
    ========================================================================== */
 .btn, .btn-sm {
-  border-radius: 0px !important;
+  border-radius: var(--radius-md) !important;
   backdrop-filter: blur(10px) saturate(150%) !important;
   -webkit-backdrop-filter: blur(10px) saturate(150%) !important;
   box-shadow: none !important;
@@ -3456,9 +3652,13 @@ body.noc-fullscreen-active .admin-body {
   border-color: #CBD5E1 !important;
 }
 
-/* Global 0px sharp corners across entire Admin UI */
-*, *::before, *::after {
-  border-radius: 0px !important;
+/* Unified rounded pills & status indicators */
+.badge, .noc-pill, .noc-status-badge {
+  border-radius: 9999px !important;
+}
+
+.noc-bulb, .noc-tile-indicator, .noc-radar-dot {
+  border-radius: 50% !important;
 }
 
 /* ==========================================================================
@@ -3806,8 +4006,58 @@ textarea.mm-input { min-height: 52px; rows: 2; }
 
 .page-view table td,
 .page-view table th {
-  overflow-wrap: anywhere;
-  word-break: break-word;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.page-view .table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto !important;
+  -webkit-overflow-scrolling: touch;
+}
+
+#page-printers .table-wrap th,
+#page-printers .table-wrap td {
+  padding: 9px 10px;
+}
+
+select.form-select,
+select.form-input {
+  appearance: none !important;
+  -webkit-appearance: none !important;
+  -moz-appearance: none !important;
+  background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23334155' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m2 5 6 6 6-6'/%3e%3c/svg%3e") !important;
+  background-repeat: no-repeat !important;
+  background-position: right 0.65rem center !important;
+  background-size: 12px 12px !important;
+  padding-right: 2rem !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+
+select.form-select.form-select-sm {
+  height: 31px !important;
+  min-height: 31px !important;
+  padding-top: 0.25rem !important;
+  padding-bottom: 0.25rem !important;
+  line-height: 1.4 !important;
+}
+
+.badge.bg-light.text-muted {
+  color: #334155 !important;
+  background-color: #E2E8F0 !important;
+}
+
+.topbar {
+  flex-wrap: wrap !important;
+  gap: 8px !important;
+}
+
+.topbar .nav-links {
+  flex-wrap: wrap !important;
+  gap: 6px !important;
 }
 
 /* Topbar already shows the active page title & subtitle; remove duplicate section-header title */
@@ -3847,4 +4097,49 @@ tr.user-activity-blink > td {
   animation: userActivityGradientBlink 0.75s ease-in-out 6 !important;
   border-top: 1.5px solid #EF4444 !important;
   border-bottom: 1.5px solid #EF4444 !important;
+}
+
+/* =========================================================================
+   UNIFIED DESIGN TOKENS: BORDERS, CORNERS (6px), SPACING & RESPONSIVE STATS
+   ========================================================================= */
+.admin-body {
+  padding: 18px 22px 32px !important;
+}
+
+.stats-row {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  gap: 14px !important;
+  margin-bottom: 20px !important;
+}
+
+.stat-card {
+  flex: 1 1 170px !important;
+  min-width: 170px !important;
+  border: 1px solid var(--border) !important;
+  border-top: 3px solid var(--primary) !important;
+  border-radius: 6px !important;
+  box-shadow: var(--shadow-xs) !important;
+}
+
+.stat-card:nth-child(1) { border-top-color: #1D4ED8 !important; }
+.stat-card:nth-child(2) { border-top-color: #F59E0B !important; }
+.stat-card:nth-child(3) { border-top-color: #10B981 !important; }
+.stat-card:nth-child(4) { border-top-color: #1E40AF !important; }
+.stat-card:nth-child(5) { border-top-color: #0284C7 !important; }
+
+.card, .table-card, .modal-box, .modal-content {
+  border: 1px solid var(--border) !important;
+  border-radius: 6px !important;
+  box-shadow: var(--shadow-xs) !important;
+}
+
+button, .btn, .btn-sm, .nav-btn, .sidebar-item,
+.form-input, .form-select, .form-control, select, textarea,
+input[type="text"], input[type="password"], input[type="number"], input[type="email"], input[type="search"], input[type="date"] {
+  border-radius: 6px !important;
+}
+
+table, thead, tbody, tr, th, td {
+  border-radius: 0px !important;
 }

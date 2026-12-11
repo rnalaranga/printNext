@@ -1,0 +1,4 @@
+#Tue Dec 08 11:10:18 IST 2026
+base.0=C\:\\Users\\Administrator\\Documents\\GitHub\\printNext\\ricoh-sop-kiosk\\app\\build\\intermediates\\dex\\debug\\mergeDexDebug\\classes.dex
+path.0=classes.dex
+renamed.0=classes.dex

@@ -390,7 +390,7 @@ public class ReportService {
 
         long fleetTotalPages = 0;
         for (PrinterEntity p : printers) {
-            long pPages = printJobs.stream().filter(j -> j.getTargetPrinter() != null && j.getTargetPrinter().getId().equals(p.getId())).mapToLong(PrintJob::getPageCount).sum();
+            long pPages = printJobs.stream().filter(j -> j.getTargetPrinter() != null && j.getTargetPrinter().getId().equals(p.getId())).mapToLong(this::effectivePrintPages).sum();
             long cPages = copyJobs.stream().filter(c -> (c.getPrinter() != null && c.getPrinter().getId().equals(p.getId())) || (c.getPrinterIp() != null && c.getPrinterIp().equals(p.getIpAddress()))).mapToLong(CopyJobEntity::getPages).sum();
             fleetTotalPages += (pPages + cPages);
         }
@@ -418,7 +418,7 @@ public class ReportService {
             }
 
             long pJobs = printJobs.stream().filter(j -> j.getTargetPrinter() != null && j.getTargetPrinter().getId().equals(p.getId())).count();
-            long pPages = printJobs.stream().filter(j -> j.getTargetPrinter() != null && j.getTargetPrinter().getId().equals(p.getId())).mapToLong(PrintJob::getPageCount).sum();
+            long pPages = printJobs.stream().filter(j -> j.getTargetPrinter() != null && j.getTargetPrinter().getId().equals(p.getId())).mapToLong(this::effectivePrintPages).sum();
 
             long cJobs = copyJobs.stream().filter(c -> (c.getPrinter() != null && c.getPrinter().getId().equals(p.getId())) || (c.getPrinterIp() != null && c.getPrinterIp().equals(p.getIpAddress()))).count();
             long cPages = copyJobs.stream().filter(c -> (c.getPrinter() != null && c.getPrinter().getId().equals(p.getId())) || (c.getPrinterIp() != null && c.getPrinterIp().equals(p.getIpAddress()))).mapToLong(CopyJobEntity::getPages).sum();
@@ -514,7 +514,7 @@ public class ReportService {
                     if (!mDoc && !mUser && !mDept && !mCc && !mPrinter) continue;
                 }
 
-                int p = j.getPageCount() * Math.max(1, j.getCopies());
+                int p = effectivePrintPages(j);
                 double cost = roundCost(p * pageRate());
 
                 list.add(new TransactionReportDto(
@@ -1308,7 +1308,7 @@ public class ReportService {
                 columns = List.of("Paper Format", "Jobs", "Weighted Pages", "Share %", "Est. Cost (LKR)");
                 long a4Jobs = 0, a4Pages = 0, a3Jobs = 0, a3Pages = 0;
                 for (PrintJob j : filteredPrint) {
-                    int p = j.getPageCount() * Math.max(1, j.getCopies());
+                    int p = effectivePrintPages(j);
                     String docLower = nvl(j.getDocumentName()).toLowerCase();
                     if (docLower.contains("a3") || (j.getErrorMessage() != null && j.getErrorMessage().toLowerCase().contains("a3"))) {
                         a3Jobs++; a3Pages += p * 2L;
@@ -1339,7 +1339,7 @@ public class ReportService {
                 columns = List.of("Print Mode", "Jobs", "Logical Pages", "Physical Sheets", "Sheets Saved", "Share %");
                 long dupJobs = 0, simJobs = 0, dupPages = 0, simPages = 0;
                 for (PrintJob j : filteredPrint) {
-                    int p = j.getPageCount() * Math.max(1, j.getCopies());
+                    int p = effectivePrintPages(j);
                     if (j.isDuplex()) { dupJobs++; dupPages += p; }
                     else { simJobs++; simPages += p; }
                 }
@@ -1364,7 +1364,7 @@ public class ReportService {
                 columns = List.of("Color Mode", "Print Pages", "Copy Pages", "Total Pages", "Share %", "Est. Cost (LKR)");
                 long pMono = 0, pCol = 0, cMono = 0, cCol = 0;
                 for (PrintJob j : filteredPrint) {
-                    int p = j.getPageCount() * Math.max(1, j.getCopies());
+                    int p = effectivePrintPages(j);
                     if (j.isColor()) pCol += p; else pMono += p;
                 }
                 for (CopyJobEntity c : filteredCopy) {
@@ -1394,7 +1394,7 @@ public class ReportService {
                     boolean expired = j.getStatus() == com.rr.secureprint.entity.JobStatus.EXPIRED
                             || (j.getErrorMessage() != null && j.getErrorMessage().contains("Auto-deleted"));
                     if (expired) {
-                        int p = j.getPageCount() * Math.max(1, j.getCopies());
+                        int p = effectivePrintPages(j);
                         savedPages += p;
                         rows.add(List.of(fmtTs(j.getSubmittedAt()), nvl(j.getUsername()), nvl(j.getDocumentName()),
                                 p, roundCost(p * pageRate()), nvl(j.getErrorMessage())));
@@ -1418,7 +1418,7 @@ public class ReportService {
                 for (PrintJob j : filteredPrint) {
                     if (j.getStatus() == com.rr.secureprint.entity.JobStatus.CANCELLED
                             && (j.getErrorMessage() == null || !j.getErrorMessage().contains("Auto-deleted"))) {
-                        int p = j.getPageCount() * Math.max(1, j.getCopies());
+                        int p = effectivePrintPages(j);
                         cancelledPages += p;
                         rows.add(List.of(fmtTs(j.getSubmittedAt()), nvl(j.getUsername()), nvl(j.getDocumentName()),
                                 p, roundCost(p * pageRate()), "CANCELLED"));
@@ -1441,7 +1441,7 @@ public class ReportService {
                 Map<String, long[]> dayMap = new TreeMap<>(Collections.reverseOrder());
                 for (PrintJob j : filteredPrint) {
                     String d = isoMonthOrDay(j.getReleasedAt() != null ? j.getReleasedAt() : j.getSubmittedAt(), 10);
-                    dayMap.computeIfAbsent(d, k -> new long[3])[0] += j.getPageCount() * Math.max(1L, j.getCopies());
+                    dayMap.computeIfAbsent(d, k -> new long[3])[0] += effectivePrintPages(j);
                 }
                 for (CopyJobEntity c : filteredCopy) {
                     String d = isoMonthOrDay(c.getCompletedAt() != null ? c.getCompletedAt() : c.getCreatedAt(), 10);
@@ -1475,7 +1475,7 @@ public class ReportService {
                 Map<String, long[]> monMap = new TreeMap<>(Collections.reverseOrder());
                 for (PrintJob j : filteredPrint) {
                     String m = isoMonthOrDay(j.getReleasedAt() != null ? j.getReleasedAt() : j.getSubmittedAt(), 7);
-                    monMap.computeIfAbsent(m, k -> new long[3])[0] += j.getPageCount() * Math.max(1L, j.getCopies());
+                    monMap.computeIfAbsent(m, k -> new long[3])[0] += effectivePrintPages(j);
                 }
                 for (CopyJobEntity c : filteredCopy) {
                     String m = isoMonthOrDay(c.getCompletedAt() != null ? c.getCompletedAt() : c.getCreatedAt(), 7);
@@ -1512,7 +1512,7 @@ public class ReportService {
                     if (t != null) {
                         int h = t.atZone(ZoneId.systemDefault()).getHour();
                         long[] a = hrMap.computeIfAbsent(h, k -> new long[4]);
-                        a[0]++; a[3] += j.getPageCount() * Math.max(1L, j.getCopies());
+                        a[0]++; a[3] += effectivePrintPages(j);
                     }
                 }
                 for (CopyJobEntity c : filteredCopy) {
@@ -1618,7 +1618,7 @@ public class ReportService {
                     long[] a = mat.computeIfAbsent(key, k -> new long[5]);
                     matMeta.putIfAbsent(key, new String[]{u, d, pName, pIp});
                     a[0]++;
-                    a[1] += (long) j.getPageCount() * Math.max(1, j.getCopies());
+                    a[1] += effectivePrintPages(j);
                 }
                 for (CopyJobEntity c : filteredCopy) {
                     String u = (c.getUser() != null && c.getUser().getUsername() != null) ? c.getUser().getUsername() : nvl(c.getUsername());
@@ -1926,8 +1926,8 @@ public class ReportService {
                 }
             }
             for (PrintJob j : printJobRepository.findAll()) {
-                if (tgt.equalsIgnoreCase(nvl(j.getUsername())) && j.getPageCount() != 0) {
-                    j.setPageCount(0); printJobRepository.save(j); jobsZeroed++;
+                if (tgt.equalsIgnoreCase(nvl(j.getUsername())) && zeroPrintJob(j)) {
+                    jobsZeroed++;
                 }
             }
             for (CopyJobEntity c : copyJobRepository.findAll()) {
@@ -1953,7 +1953,7 @@ public class ReportService {
                 String pCode = j.getTargetPrinter() != null ? nvl(j.getTargetPrinter().getPrinterCode()) : "";
                 String pIp = j.getTargetPrinter() != null ? nvl(j.getTargetPrinter().getIpAddress()) : "";
                 if (pName.equalsIgnoreCase(tgt) || pCode.equalsIgnoreCase(tgt) || pIp.equalsIgnoreCase(tgt)) {
-                    if (j.getPageCount() != 0) { j.setPageCount(0); printJobRepository.save(j); jobsZeroed++; }
+                    if (zeroPrintJob(j)) { jobsZeroed++; }
                 }
             }
             for (CopyJobEntity c : copyJobRepository.findAll()) {
@@ -1972,7 +1972,7 @@ public class ReportService {
                 usersReset++;
             }
             for (PrintJob j : printJobRepository.findAll()) {
-                if (j.getPageCount() != 0) { j.setPageCount(0); printJobRepository.save(j); jobsZeroed++; }
+                if (zeroPrintJob(j)) { jobsZeroed++; }
             }
             for (CopyJobEntity c : copyJobRepository.findAll()) {
                 if (c.getPages() != 0) { c.setPages(0); c.setMonoPages(0); c.setColorPages(0); copyJobRepository.save(c); jobsZeroed++; }
@@ -2048,6 +2048,27 @@ public class ReportService {
                 return false;
             }
         }
+        return true;
+    }
+
+    /**
+     * Returns actual hardware-verified printed pages when available, falling back to pageCount * copies.
+     */
+    private int effectivePrintPages(PrintJob j) {
+        if (j.getActualPrintedPages() != null && j.getActualPrintedPages() >= 0) {
+            return j.getActualPrintedPages();
+        }
+        return j.getPageCount() * Math.max(1, j.getCopies());
+    }
+
+    private boolean zeroPrintJob(PrintJob j) {
+        boolean hasPages = j.getPageCount() != 0 || (j.getActualPrintedPages() != null && j.getActualPrintedPages() != 0);
+        if (!hasPages) {
+            return false;
+        }
+        j.setPageCount(0);
+        j.setActualPrintedPages(0);
+        printJobRepository.save(j);
         return true;
     }
 

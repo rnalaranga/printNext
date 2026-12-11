@@ -57,6 +57,17 @@ public class ToshibaEwbService {
         return pendingLockPrinters.contains(printerIp.trim());
     }
 
+    public boolean claimPendingLock(String printerIp) {
+        if (printerIp == null) return false;
+        return pendingLockPrinters.remove(printerIp.trim());
+    }
+
+    public void clearPendingLock(String printerIp) {
+        if (printerIp != null) {
+            pendingLockPrinters.remove(printerIp.trim());
+        }
+    }
+
     public java.util.Set<String> getPendingLockPrinters() {
         return new java.util.HashSet<>(pendingLockPrinters);
     }
@@ -1621,6 +1632,156 @@ public class ToshibaEwbService {
             }
             return false;
         }
+    }
+
+    public record PrintQueueJob(
+            String workflowId,
+            String status,
+            String statusReason,
+            String paperSize,
+            String userName,
+            String documentName
+    ) {}
+
+    /**
+     * Queries TopAccess active print queue (Queues/Print via GetJobList) for currently queued/running/suspended jobs.
+     */
+    public List<PrintQueueJob> getActivePrintQueueJobs(String printerIp, String adminUsername, String adminPassword) {
+        String cleanIp = printerIp != null ? printerIp.trim() : "";
+        if (cleanIp.isEmpty() || !isPrinterPort80Reachable(cleanIp, 600)) {
+            return List.of();
+        }
+        String username = (adminUsername != null && !adminUsername.isBlank()) ? adminUsername.trim() : "admin";
+        String password = (adminPassword != null && !adminPassword.isBlank()) ? adminPassword.trim() : "123456";
+
+        Object lock = printerLocks.computeIfAbsent(cleanIp, k -> new Object());
+        synchronized (lock) {
+            for (int attempt = 0; attempt < 2; attempt++) {
+                try {
+                    TopAccessSession session = getOrCreateSession(cleanIp, username, password);
+                    String queryXml = "<DeviceInformationModel><CommandLib><GetJobList>" +
+                            "<JobType>PrintJob</JobType>" +
+                            "<Params><PageSize>50</PageSize><PageNo>1</PageNo><SortKey></SortKey><SortOrder></SortOrder><SortType></SortType><Locale>en-US</Locale></Params>" +
+                            "</GetJobList></CommandLib></DeviceInformationModel>";
+                    HttpRequest req = HttpRequest.newBuilder()
+                            .uri(URI.create("http://" + cleanIp + "/contentwebserver"))
+                            .timeout(Duration.ofSeconds(4))
+                            .header("Content-Type", "text/xml; charset=UTF-8")
+                            .header("csrfpId", session.sessionCookie() != null ? session.sessionCookie() : "")
+                            .POST(HttpRequest.BodyPublishers.ofString(queryXml))
+                            .build();
+                    HttpResponse<String> resp = session.client().send(req, HttpResponse.BodyHandlers.ofString());
+                    String body = resp.body() != null ? resp.body() : "";
+                    if (body.contains("STATUS_AL_CWS_UNAUTHORIZED")) {
+                        sessionCache.remove(cleanIp);
+                        continue;
+                    }
+                    java.util.List<PrintQueueJob> jobs = new java.util.ArrayList<>();
+                    Matcher m = Pattern.compile("<JobRecord>([\\s\\S]*?)</JobRecord>").matcher(body);
+                    while (m.find()) {
+                        String rec = m.group(1);
+                        String wfId = extractQueueTag(rec, "WorkflowID");
+                        if (!wfId.isEmpty()) {
+                            jobs.add(new PrintQueueJob(
+                                    wfId,
+                                    extractQueueTag(rec, "Status"),
+                                    extractQueueTag(rec, "StatusReason"),
+                                    extractQueueTag(rec, "PaperSize"),
+                                    extractQueueTag(rec, "UserName"),
+                                    extractQueueTag(rec, "DocumentName")
+                            ));
+                        }
+                    }
+                    return jobs;
+                } catch (Exception ex) {
+                    sessionCache.remove(cleanIp);
+                }
+            }
+            return List.of();
+        }
+    }
+
+    /**
+     * Cancels specific print jobs in Toshiba TopAccess Queues/Print by WorkflowID.
+     */
+    public int cancelPrintQueueJobs(String printerIp, String adminUsername, String adminPassword, List<String> workflowIds) {
+        String cleanIp = printerIp != null ? printerIp.trim() : "";
+        if (cleanIp.isEmpty() || workflowIds == null || workflowIds.isEmpty()) {
+            return 0;
+        }
+        String joinedIds = workflowIds.stream()
+                .filter(id -> id != null && !id.isBlank())
+                .map(String::trim)
+                .collect(java.util.stream.Collectors.joining(","));
+        if (joinedIds.isEmpty() || !isPrinterPort80Reachable(cleanIp, 600)) {
+            return 0;
+        }
+        String username = (adminUsername != null && !adminUsername.isBlank()) ? adminUsername.trim() : "admin";
+        String password = (adminPassword != null && !adminPassword.isBlank()) ? adminPassword.trim() : "123456";
+
+        Object lock = printerLocks.computeIfAbsent(cleanIp, k -> new Object());
+        synchronized (lock) {
+            for (int attempt = 0; attempt < 2; attempt++) {
+                try {
+                    TopAccessSession session = getOrCreateSession(cleanIp, username, password);
+                    String cancelXml = "<DeviceInformationModel><Command><CancelJob>" +
+                            "<commandNode>Queues/Print</commandNode>" +
+                            "<Params><WorkflowIDList>" + escapeXml(joinedIds) + "</WorkflowIDList></Params>" +
+                            "</CancelJob></Command></DeviceInformationModel>";
+                    HttpRequest req = HttpRequest.newBuilder()
+                            .uri(URI.create("http://" + cleanIp + "/contentwebserver"))
+                            .timeout(Duration.ofSeconds(4))
+                            .header("Content-Type", "text/xml; charset=UTF-8")
+                            .header("csrfpId", session.sessionCookie() != null ? session.sessionCookie() : "")
+                            .POST(HttpRequest.BodyPublishers.ofString(cancelXml))
+                            .build();
+                    HttpResponse<String> resp = session.client().send(req, HttpResponse.BodyHandlers.ofString());
+                    String body = resp.body() != null ? resp.body() : "";
+                    if (body.contains("STATUS_AL_CWS_UNAUTHORIZED")) {
+                        sessionCache.remove(cleanIp);
+                        continue;
+                    }
+                    if (body.contains("STATUS_OK") || body.contains("Normal")) {
+                        return (int) workflowIds.stream().filter(id -> id != null && !id.isBlank()).count();
+                    }
+                } catch (Exception ex) {
+                    sessionCache.remove(cleanIp);
+                }
+            }
+            return 0;
+        }
+    }
+
+    /**
+     * Clears any Suspended/stalled print jobs (e.g. PaperSizeMismatch waiting in BypassFeeder)
+     * that would otherwise block subsequent print jobs behind them in the Toshiba controller queue.
+     */
+    public int cancelSuspendedPrintJobs(String printerIp, String adminUsername, String adminPassword) {
+        List<PrintQueueJob> jobs = getActivePrintQueueJobs(printerIp, adminUsername, adminPassword);
+        if (jobs.isEmpty()) {
+            return 0;
+        }
+        List<String> suspendedIds = jobs.stream()
+                .filter(j -> "Suspended".equalsIgnoreCase(j.status()))
+                .map(PrintQueueJob::workflowId)
+                .toList();
+        if (suspendedIds.isEmpty()) {
+            return 0;
+        }
+        int cancelled = cancelPrintQueueJobs(printerIp, adminUsername, adminPassword, suspendedIds);
+        if (cancelled > 0) {
+            log.warn("[TOSHIBA CWS] Cancelled {} suspended print job(s) blocking {}: {}",
+                    cancelled, printerIp, jobs.stream()
+                            .filter(j -> "Suspended".equalsIgnoreCase(j.status()))
+                            .map(j -> "WF#" + j.workflowId() + "(" + j.statusReason() + "/" + j.paperSize() + ")")
+                            .collect(java.util.stream.Collectors.joining(", ")));
+        }
+        return cancelled;
+    }
+
+    private String extractQueueTag(String xml, String tag) {
+        Matcher m = Pattern.compile("<" + tag + ">([^<]*)</" + tag + ">").matcher(xml);
+        return m.find() ? m.group(1).trim() : "";
     }
 
 

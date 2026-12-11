@@ -167,4 +167,53 @@ class JobServiceTest {
         assertEquals(JobStatus.HELD, heldJob.getStatus());
         verify(printJobRepository).save(heldJob);
     }
+
+    @Test
+    void shouldAdaptVariableLengthPclXlMediaSizeAndDrawer() {
+        byte[] prefix = "12345678901234567890123456789012345678901234567890".getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
+        byte[] pcl = new byte[]{
+                (byte) 0xC8, (byte) 0xC1, 0x06, 0x00, 'J', 'I', 'S', ' ', 'B', '4', (byte) 0xF8, 0x25,
+                (byte) 0xC0, 0x01, (byte) 0xF8, 0x26, 0x43
+        };
+        byte[] input = new byte[prefix.length + pcl.length];
+        System.arraycopy(prefix, 0, input, 0, prefix.length);
+        System.arraycopy(pcl, 0, input, prefix.length, pcl.length);
+
+        byte[] adapted = jobService.adaptSpoolForDrawerAndSize(input, "DRAWER1", "A4");
+
+        // Expect "JIS B4" (len 6) shrunk to "A4" (len 2) and MediaSource set to 0x04
+        assertEquals(input.length - 4, adapted.length);
+        int idx = prefix.length;
+        assertEquals((byte) 0xC8, adapted[idx]);
+        assertEquals((byte) 0xC1, adapted[idx + 1]);
+        assertEquals(0x02, adapted[idx + 2]);
+        assertEquals(0x00, adapted[idx + 3]);
+        assertEquals('A', adapted[idx + 4]);
+        assertEquals('4', adapted[idx + 5]);
+        assertEquals((byte) 0xF8, adapted[idx + 6]);
+        assertEquals(0x25, adapted[idx + 7]);
+        assertEquals((byte) 0xC0, adapted[idx + 8]);
+        assertEquals(0x04, adapted[idx + 9]);
+        assertEquals((byte) 0xF8, adapted[idx + 10]);
+        assertEquals(0x26, adapted[idx + 11]);
+        assertEquals(0x43, adapted[idx + 12]);
+    }
+
+    @Test
+    void shouldClearSuspendedBlockerJobsBeforeReleasingToToshiba() {
+        ToshibaEwbService mockEwb = mock(ToshibaEwbService.class);
+        when(mockEwb.cancelSuspendedPrintJobs(eq("192.168.1.150"), any(), any())).thenReturn(1);
+
+        JobService ewbJobService = new JobService(printJobRepository, printerRepository, userRepository,
+                fakeSpoolStorageService, fakePrinterService, new WindowsQueueService(), fakeAuditService, mockEwb, null);
+
+        when(printJobRepository.findById(heldJob.getId())).thenReturn(Optional.of(heldJob));
+        when(printJobRepository.atomicTransitionStatus(heldJob.getId(), JobStatus.HELD, JobStatus.RELEASING)).thenReturn(1);
+        when(printerRepository.findByPrinterCode(any())).thenReturn(Optional.of(defaultPrinter));
+
+        ReleaseResponse response = ewbJobService.releaseJob(heldJob.getId(), "TOSHIBA-3518A-HQ", authorizedUser, "127.0.0.1", "DRAWER1", "A4");
+
+        assertTrue(response.success());
+        verify(mockEwb).cancelSuspendedPrintJobs(eq("192.168.1.150"), any(), any());
+    }
 }

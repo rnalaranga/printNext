@@ -28,6 +28,103 @@
      PAGE INITIALIZATION & AUTHENTICATION
      ========================================================================= */
 
+  function initAdminDashboard() {
+    state.authenticated = true;
+    var overlay = document.getElementById('adminLoginOverlay');
+    if (overlay) overlay.style.display = 'none';
+    var logoutBtn = document.getElementById('adminLogoutBtn');
+    if (logoutBtn) logoutBtn.style.display = 'inline-block';
+
+    // Load corporate branding & logo for left-corner sidebar
+    loadSystemBranding();
+
+    // Determine page from URL hash (e.g. #printers, #users, #virtual-queue)
+    var hash = (window.location.hash || '').replace('#', '').toLowerCase();
+    var validPages = ['dashboard', 'virtual-queue', 'printers', 'monitoring', 'maintenance', 'users', 'directory', 'queue', 'copy-logs', 'scan-logs', 'reports', 'audit', 'settings'];
+    var targetPage = validPages.indexOf(hash) !== -1 ? hash : 'dashboard';
+    window.navigatePage(targetPage);
+
+    // Listen for browser back / forward navigation
+    if (!state.hashListenerBound) {
+      state.hashListenerBound = true;
+      window.addEventListener('hashchange', function () {
+        var newHash = (window.location.hash || '').replace('#', '').toLowerCase();
+        if (validPages.indexOf(newHash) !== -1 && newHash !== state.currentPage) {
+          window.navigatePage(newHash, false);
+        }
+      });
+    }
+  }
+
+  function showAdminLoginGate(message) {
+    state.authenticated = false;
+    var overlay = document.getElementById('adminLoginOverlay');
+    if (overlay) overlay.style.display = 'flex';
+    var logoutBtn = document.getElementById('adminLogoutBtn');
+    if (logoutBtn) logoutBtn.style.display = 'none';
+    var errEl = document.getElementById('adminLoginError');
+    if (errEl) {
+      if (message) {
+        errEl.textContent = message;
+        errEl.style.display = 'block';
+      } else {
+        errEl.style.display = 'none';
+      }
+    }
+    var secretEl = document.getElementById('adminLoginSecret');
+    if (secretEl) secretEl.focus();
+  }
+
+  window.submitAdminLogin = function (e) {
+    if (e && e.preventDefault) e.preventDefault();
+    var username = (document.getElementById('adminLoginUsername').value || '').trim();
+    var secret = (document.getElementById('adminLoginSecret').value || '').trim();
+    var btn = document.getElementById('adminLoginSubmitBtn');
+    if (btn) btn.disabled = true;
+
+    var rawPayload = { username: username, pin: secret, password: secret };
+    var sendLogin = function (payload) {
+      fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      })
+        .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
+        .then(function (res) {
+          if (res.ok && res.data && res.data.authenticated) {
+            if ((res.data.role || '').toUpperCase() !== 'ADMIN') {
+              showAdminLoginGate('Access denied: Administrator role required.');
+              return;
+            }
+            document.getElementById('adminLoginSecret').value = '';
+            initAdminDashboard();
+          } else {
+            showAdminLoginGate((res.data && res.data.message) || 'Invalid administrator credentials.');
+          }
+        })
+        .catch(function () {
+          showAdminLoginGate('Unable to reach authentication server.');
+        })
+        .finally(function () {
+          if (btn) btn.disabled = false;
+        });
+    };
+
+    if (window.NexPrintLoginCrypto) {
+      window.NexPrintLoginCrypto.encryptLoginPayload(rawPayload, sendLogin);
+    } else {
+      sendLogin(rawPayload);
+    }
+    return false;
+  };
+
+  window.adminLogout = function () {
+    fetch('/api/auth/logout', { method: 'POST' })
+      .finally(function () {
+        showAdminLoginGate('');
+      });
+  };
+
   window.onload = function () {
     // Fetch server LAN IP & health silently
     fetch('/api/health')
@@ -39,29 +136,37 @@
       })
       .catch(function () {});
 
-    // Authenticate admin session silently in background
-    fetch('/api/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: 'admin', pin: '9999' })
-    }).finally(function () {
-      // Load corporate branding & logo for left-corner sidebar
-      loadSystemBranding();
-
-      // Determine page from URL hash (e.g. #printers, #users, #virtual-queue)
-      var hash = (window.location.hash || '').replace('#', '').toLowerCase();
-      var validPages = ['dashboard', 'virtual-queue', 'printers', 'monitoring', 'maintenance', 'users', 'directory', 'queue', 'copy-logs', 'scan-logs', 'reports', 'audit', 'settings'];
-      var targetPage = validPages.indexOf(hash) !== -1 ? hash : 'dashboard';
-      window.navigatePage(targetPage);
-
-      // Listen for browser back / forward navigation
-      window.addEventListener('hashchange', function () {
-        var newHash = (window.location.hash || '').replace('#', '').toLowerCase();
-        if (validPages.indexOf(newHash) !== -1 && newHash !== state.currentPage) {
-          window.navigatePage(newHash, false);
+    // Load public corporate branding logo for the Sign In modal
+    fetch('/api/station/branding')
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (b) {
+        if (b && b.logoData && b.logoData.trim()) {
+          var img = document.getElementById('adminLoginLogoImg');
+          var wrap = document.getElementById('adminLoginLogoWrap');
+          var defHdr = document.getElementById('adminLoginDefaultHeader');
+          if (img) img.src = b.logoData;
+          if (wrap) wrap.style.display = 'block';
+          if (defHdr) defHdr.style.display = 'none';
         }
+      })
+      .catch(function () {});
+
+    // Verify existing authenticated ADMIN session before loading console
+    fetch('/api/auth/current')
+      .then(function (r) {
+        if (!r.ok) throw new Error('UNAUTHENTICATED');
+        return r.json();
+      })
+      .then(function (user) {
+        if (user && user.authenticated && (user.role || '').toUpperCase() === 'ADMIN') {
+          initAdminDashboard();
+        } else {
+          showAdminLoginGate('Administrator privileges required.');
+        }
+      })
+      .catch(function () {
+        showAdminLoginGate('');
       });
-    });
   };
 
   /* =========================================================================
@@ -173,6 +278,7 @@
 
   // Live auto-refresh every 5s for counts, queues, and logs without manual page reload
   setInterval(function () {
+    if (!state.authenticated) return;
     if (document.visibilityState !== 'visible') return;
     if (document.querySelector('.modal.show')) return;
     var p = state.currentPage;
@@ -323,6 +429,7 @@
   function resolvePrinterSeries(p) {
     if (!p) return { code: 'TOSHIBA_18', label: '18 Series', browser: 'Chromium 56', color: '#7C3AED', bg: '#EDE9FE', border: '#DDD6FE' };
     var gen = (p.deviceGeneration || '').toUpperCase();
+    if (gen === 'RICOH_SOP') return { code: 'RICOH_SOP', label: 'Ricoh SOP', browser: 'Android SOP Kiosk', color: '#DC2626', bg: '#FEE2E2', border: '#FECACA' };
     if (gen === 'TOSHIBA_08') return { code: 'TOSHIBA_08', label: '08 Series', browser: 'WebKit Safari', color: '#0284C7', bg: '#E0F2FE', border: '#BAE6FD' };
     if (gen === 'TOSHIBA_18') return { code: 'TOSHIBA_18', label: '18 Series', browser: 'Chromium 56', color: '#7C3AED', bg: '#EDE9FE', border: '#DDD6FE' };
     if (gen === 'TOSHIBA_28') return { code: 'TOSHIBA_28', label: '28 Series', browser: 'Chromium 56 (Gen 3)', color: '#16A34A', bg: '#DCFCE7', border: '#BBF7D0' };
@@ -330,7 +437,12 @@
 
     // Fallback: inspect model
     var m = (p.model || '').toLowerCase();
-    if (m.indexOf('306') !== -1 || m.indexOf('256') !== -1 || m.indexOf('356') !== -1 || m.indexOf('456') !== -1 || m.indexOf('506') !== -1 || m.indexOf('305') !== -1) {
+    if (m.indexOf('ricoh') !== -1 || m.indexOf('mp 2004') !== -1 || m.indexOf('mp c2004') !== -1 || m.indexOf('mpc2004') !== -1 || m.indexOf('im c2000') !== -1 || m.indexOf('im 2000') !== -1 || m.indexOf('2004 im') !== -1) {
+      return { code: 'RICOH_SOP', label: 'Ricoh SOP', browser: 'Android SOP Kiosk', color: '#DC2626', bg: '#FEE2E2', border: '#FECACA' };
+    }
+    if (m.indexOf('ricoh') !== -1 || m.indexOf('mp 2004') !== -1 || m.indexOf('mp c2004') !== -1 || m.indexOf('mpc2004') !== -1 || m.indexOf('im c2000') !== -1 || m.indexOf('im 2000') !== -1 || m.indexOf('2004 im') !== -1) {
+      genEl.value = 'RICOH_SOP';
+    } else if (m.indexOf('306') !== -1 || m.indexOf('256') !== -1 || m.indexOf('356') !== -1 || m.indexOf('456') !== -1 || m.indexOf('506') !== -1 || m.indexOf('305') !== -1) {
       return { code: 'TOSHIBA_OLD', label: 'Toshiba Old', browser: 'No EWB', color: '#92400E', bg: '#FEF3C7', border: '#FDE68A' };
     }
     if (m.indexOf('08') !== -1 || m.indexOf('05ac') !== -1) {
@@ -568,7 +680,9 @@
     var m = val.toLowerCase();
     var genEl = document.getElementById('printerDeviceGeneration');
     if (!genEl) return;
-    if (m.indexOf('306') !== -1 || m.indexOf('256') !== -1 || m.indexOf('356') !== -1 || m.indexOf('456') !== -1 || m.indexOf('506') !== -1 || m.indexOf('305') !== -1) {
+    if (m.indexOf('ricoh') !== -1 || m.indexOf('mp 2004') !== -1 || m.indexOf('mp c2004') !== -1 || m.indexOf('mpc2004') !== -1 || m.indexOf('im c2000') !== -1 || m.indexOf('im 2000') !== -1 || m.indexOf('2004 im') !== -1) {
+      genEl.value = 'RICOH_SOP';
+    } else if (m.indexOf('306') !== -1 || m.indexOf('256') !== -1 || m.indexOf('356') !== -1 || m.indexOf('456') !== -1 || m.indexOf('506') !== -1 || m.indexOf('305') !== -1) {
       genEl.value = 'TOSHIBA_OLD';
     } else if (m.indexOf('08') !== -1 || m.indexOf('05ac') !== -1) {
       genEl.value = 'TOSHIBA_08';
@@ -585,6 +699,7 @@
     if (!genEl) return;
     var val = genEl.value;
     var isOld = (val === 'TOSHIBA_OLD');
+    var isRicoh = (val === 'RICOH_SOP');
     var is08 = (val === 'TOSHIBA_08');
     var is18 = (val === 'TOSHIBA_18');
     var is28 = (val === 'TOSHIBA_28');
@@ -594,8 +709,24 @@
     var ewbBadge = document.getElementById('ewbArchBadge');
     var autoEwb = document.getElementById('printerAutoEwb');
 
-    if (isOld) {
-      if (modelInput && (!modelInput.value || modelInput.value.indexOf('3518A') !== -1 || modelInput.value.indexOf('4508A') !== -1 || modelInput.value.indexOf('2528A') !== -1)) {
+    if (isRicoh) {
+      if (modelInput && (!modelInput.value || modelInput.value.indexOf('Toshiba') !== -1)) {
+        modelInput.value = 'Ricoh MP C2004ex';
+      }
+      if (ewbFields) {
+        ewbFields.style.opacity = '0.35';
+        ewbFields.style.pointerEvents = 'none';
+      }
+      if (ewbNotice) ewbNotice.style.display = 'none';
+      if (ewbBadge) {
+        ewbBadge.textContent = 'Ricoh SOP (Web Browser + Port 9100)';
+        ewbBadge.style.background = '#FEE2E2';
+        ewbBadge.style.color = '#DC2626';
+        ewbBadge.style.border = '1px solid #FECACA';
+      }
+      if (autoEwb) autoEwb.checked = false;
+    } else if (isOld) {
+      if (modelInput && (!modelInput.value || modelInput.value.indexOf('3518A') !== -1 || modelInput.value.indexOf('4508A') !== -1 || modelInput.value.indexOf('2528A') !== -1 || modelInput.value.indexOf('Ricoh') !== -1)) {
         modelInput.value = 'Toshiba e-STUDIO 306SE';
       }
       if (ewbFields) {
@@ -2002,6 +2133,8 @@
      ========================================================================= */
 
   window.loadJobs = function () {
+    if (state._loadingJobs) return;
+    state._loadingJobs = true;
     fetch('/api/admin/jobs')
       .then(function (res) {
         if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -2018,6 +2151,9 @@
         if (tbody) {
           tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;color:#ef4444;">Failed to load jobs: ' + esc(err.message) + '</td></tr>';
         }
+      })
+      .finally(function () {
+        state._loadingJobs = false;
       });
   };
 
@@ -2072,12 +2208,13 @@
         actions = '<span class="badge bg-light text-muted border">Completed</span>';
       }
 
+      var dispPages = (job.actualPrintedPages != null && job.actualPrintedPages >= 0) ? job.actualPrintedPages : (job.pageCount > 0 ? job.pageCount : 1);
       tr.innerHTML =
         '<td><strong>#' + (job.jobNumber || j + 1) + '</strong></td>' +
         '<td>' + esc(job.documentName) + '</td>' +
         '<td><strong>' + esc(job.username) + '</strong></td>' +
         '<td>' + esc(job.targetPrinterName || 'Toshiba 3518A') + '</td>' +
-        '<td>' + job.pageCount + ' ' + (job.pageCount === 1 ? 'page' : 'pages') + '</td>' +
+        '<td>' + dispPages + ' ' + (dispPages === 1 ? 'page' : 'pages') + '</td>' +
         '<td>' + esc(attrs) + '</td>' +
         '<td>' + esc(job.formattedFileSize || formatBytes(job.fileSizeBytes)) + '</td>' +
         '<td>' + statusBadge + '</td>' +
@@ -2101,13 +2238,14 @@
     var recent = state.jobs.slice(0, 5);
     for (var i = 0; i < recent.length; i++) {
       var job = recent[i];
+      var dispPages2 = (job.actualPrintedPages != null && job.actualPrintedPages >= 0) ? job.actualPrintedPages : (job.pageCount > 0 ? job.pageCount : 1);
       var tr = document.createElement('tr');
       tr.innerHTML =
         '<td><strong>#' + (job.jobNumber || i + 1) + '</strong></td>' +
         '<td>' + esc(job.documentName) + '</td>' +
         '<td>' + esc(job.username) + '</td>' +
         '<td>' + esc(job.targetPrinterName || 'Toshiba 3518A') + '</td>' +
-        '<td>' + job.pageCount + '</td>' +
+        '<td>' + dispPages2 + '</td>' +
         '<td>' + esc(job.formattedFileSize || formatBytes(job.fileSizeBytes)) + '</td>' +
         '<td>' + getJobStatusBadge(job.status) + '</td>' +
         '<td>' + formatTime(job.submittedAt) + '</td>';
@@ -4227,9 +4365,33 @@
     if (nextBtn) nextBtn.disabled = (scanLogsQuery.page + 1) >= scanLogsQuery.totalPages;
   }
 
+  function decodeScanFilename(raw) {
+    if (!raw) return 'Document.pdf';
+    var str = String(raw);
+    try {
+      // Decode legacy sanitized MIME words e.g. __ISO-8859-1_B_RE9DMTIw_____ISO-8859-1_B_..._.pdf
+      if (/ISO-8859-1_B_|UTF-8_B_/i.test(str)) {
+        var decoded = str.replace(/_*(?:ISO-8859-1|UTF-8)_B_([A-Za-z0-9+/=]+)_*/gi, function (_, b64) {
+          try { return atob(b64); } catch (e) { return _; }
+        });
+        decoded = decoded.replace(/_+(\.[a-zA-Z0-9]+)$/, '$1').replace(/(\.[a-zA-Z0-9]+)\1$/i, '$1').trim();
+        if (decoded) return decoded;
+      }
+      // Decode standard RFC 2047 =?charset?B?...?=
+      if (str.indexOf('=?') !== -1) {
+        return str.replace(/=\?[^?]+\?B\?([^?]+)\?=/gi, function (_, b64) {
+          try { return atob(b64); } catch (e) { return _; }
+        }).replace(/\s+/g, '');
+      }
+    } catch (e) {}
+    return str;
+  }
+
   window.loadScanActivity = function () {
     var tbody = document.getElementById('scanLogsTableBody');
     if (!tbody) return;
+    if (state._loadingScans) return;
+    state._loadingScans = true;
 
     tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding:30px; color:var(--text-muted);">Loading scan records...</td></tr>';
 
@@ -4280,7 +4442,7 @@
             '<td style="white-space:nowrap; font-size:12px;">' + esc(dateStr) + '</td>' +
             '<td><strong>' + esc(s.username) + '</strong></td>' +
             '<td><code style="color:#1D4ED8; font-weight:700;">' + esc(s.recipientEmail) + '</code></td>' +
-            '<td>' + esc(s.fileName || s.subject || 'Document.pdf') + '</td>' +
+            '<td>' + esc(decodeScanFilename(s.fileName || s.subject || 'Document.pdf')) + '</td>' +
             '<td style="text-align:center;">' + (s.pages || 1) + '</td>' +
             '<td><span style="font-size:11.5px; background:#F1F5F9; padding:2px 6px; border-radius:4px; font-weight:600;">' + esc(s.colorMode) + ' &bull; ' + esc(s.resolution) + '</span></td>' +
             '<td>' + statusBadge + '</td>' +
@@ -4291,6 +4453,9 @@
       })
       .catch(function (err) {
         tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding:30px; color:#DC2626;">Failed to load scan records: ' + esc(err.message) + '</td></tr>';
+      })
+      .finally(function () {
+        state._loadingScans = false;
       });
   };
 
@@ -5541,7 +5706,7 @@
             '<td><span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">' + esc(s.costCenter || 'General') + '</span></td>' +
             '<td><strong class="text-dark">' + esc(s.printerName) + '</strong> <span class="small text-muted">(' + esc(s.printerIp) + ')</span></td>' +
             '<td><span class="text-primary fw-semibold"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="me-1"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>' + esc(s.recipientEmail) + '</span></td>' +
-            '<td><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="me-1 text-danger"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg><span class="fw-medium text-dark">' + esc(s.fileName) + '</span></td>' +
+            '<td><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="me-1 text-danger"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg><span class="fw-medium text-dark">' + esc(decodeScanFilename(s.fileName)) + '</span></td>' +
             '<td class="text-end fw-bold text-dark">' + p + '</td>' +
             '<td><span class="badge border" style="background:#EEF2FF; color:#4F46E5;">' + esc(s.colorMode || 'COLOR') + '</span></td>' +
             '<td>' + statusBadge + '</td>' +
@@ -6038,13 +6203,16 @@
     clockTimer: null,
     isInitialized: false,
     isTvMode: false,
-    selectedPrinter: null
+    selectedPrinter: null,
+    liveJobs: [],
+    printFilter: 'ALL'
   };
 
   window.initNocMonitoring = function () {
     startNocClock();
     startNocPollingCountdown();
     window.refreshNocFleet(true, true);
+    window.refreshNocLiveJobs();
   };
 
   function startNocClock() {
@@ -6081,6 +6249,7 @@
       if (nocState.countdownSecs <= 0) {
         nocState.countdownSecs = 5;
         window.refreshNocFleet(true, true);
+        window.refreshNocLiveJobs();
       }
       updateCountdownBadge();
     }, 1000);
@@ -6540,6 +6709,168 @@
     updateFilterPillStyles();
     renderNocFleet();
   };
+
+  window.filterNocPrintStatus = function (status) {
+    nocState.printFilter = status || 'ALL';
+    var map = {
+      ALL: 'pillPrintAll',
+      ACTIVE: 'pillPrintActive',
+      COMPLETED: 'pillPrintCompleted',
+      FAILED: 'pillPrintFailed'
+    };
+    Object.keys(map).forEach(function (k) {
+      var el = document.getElementById(map[k]);
+      if (el) el.classList.toggle('active', k === nocState.printFilter);
+    });
+    renderNocLivePrintFeed();
+  };
+
+  window.refreshNocLiveJobs = function () {
+    fetch('/api/admin/jobs')
+      .then(function (res) {
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return res.json();
+      })
+      .then(function (jobs) {
+        nocState.liveJobs = Array.isArray(jobs) ? jobs : [];
+        renderNocLivePrintFeed();
+      })
+      .catch(function () {});
+  };
+
+  function formatRelativePrintTime(isoStr) {
+    if (!isoStr) return '--';
+    var d = new Date(isoStr);
+    if (isNaN(d.getTime())) return '--';
+    var diffSec = Math.max(0, Math.floor((Date.now() - d.getTime()) / 1000));
+    var rel = diffSec < 5 ? 'just now'
+      : diffSec < 60 ? (diffSec + 's ago')
+      : diffSec < 3600 ? (Math.floor(diffSec / 60) + 'm ago')
+      : diffSec < 86400 ? (Math.floor(diffSec / 3600) + 'h ago')
+      : (Math.floor(diffSec / 86400) + 'd ago');
+    var hh = String(d.getHours()).padStart(2, '0');
+    var mm = String(d.getMinutes()).padStart(2, '0');
+    var ss = String(d.getSeconds()).padStart(2, '0');
+    return rel + ' (' + hh + ':' + mm + ':' + ss + ')';
+  }
+
+  function renderNocLivePrintFeed() {
+    var tbody = document.getElementById('nocLivePrintFeed');
+    if (!tbody) return;
+    var jobs = nocState.liveJobs || [];
+
+    var heldCount = 0, activeCount = 0, doneCount = 0, failedCount = 0;
+    jobs.forEach(function (j) {
+      var st = (j.status || '').toUpperCase();
+      if (st === 'HELD' || st === 'RECEIVED') heldCount++;
+      else if (st === 'RELEASING' || st === 'SUBMITTED') activeCount++;
+      else if (st === 'COMPLETED') doneCount++;
+      else if (st === 'FAILED') failedCount++;
+    });
+
+    var elHeld = document.getElementById('nocPrintCountHeld');
+    var elAct  = document.getElementById('nocPrintCountActive');
+    var elDone = document.getElementById('nocPrintCountCompleted');
+    var elFail = document.getElementById('nocPrintCountFailed');
+    if (elHeld) elHeld.textContent = 'Held: ' + heldCount;
+    if (elAct)  elAct.textContent  = 'Printing: ' + activeCount;
+    if (elDone) elDone.textContent = 'Printed: ' + doneCount;
+    if (elFail) elFail.textContent = 'Failed: ' + failedCount;
+
+    var animStage = document.getElementById('nocLivePrintAnimStage');
+    var animTitle = document.getElementById('nocPrintAnimTitle');
+    var animSub   = document.getElementById('nocPrintAnimSub');
+    var animMeta  = document.getElementById('nocPrintAnimMeta');
+    if (animStage && animTitle && animSub && animMeta) {
+      var activeJob = null;
+      var latestJob = null;
+      for (var i = 0; i < jobs.length; i++) {
+        var jst = (jobs[i].status || '').toUpperCase();
+        if (!activeJob && (jst === 'RELEASING' || jst === 'SUBMITTED')) activeJob = jobs[i];
+        if (!latestJob) latestJob = jobs[i];
+      }
+      if (activeJob) {
+        animStage.classList.remove('is-idle');
+        animTitle.textContent = 'Printing Now: ' + (activeJob.documentName || 'Untitled');
+        animSub.textContent = (activeJob.username || 'User') + ' -> ' + (activeJob.targetPrinterName || activeJob.targetPrinterCode || 'Printer');
+        animMeta.textContent = '#' + (activeJob.jobNumber || '--') + ' · ' + (activeJob.pageCount || 1) + 'p';
+      } else if (heldCount > 0) {
+        animStage.classList.remove('is-idle');
+        animTitle.textContent = heldCount + ' Job' + (heldCount > 1 ? 's' : '') + ' Held in Secure Pull-Print Queue';
+        animSub.textContent = latestJob ? ('Latest: ' + (latestJob.username || 'User') + ' - ' + (latestJob.documentName || 'Untitled')) : 'Waiting for user badge/PIN release...';
+        animMeta.textContent = 'READY FOR RELEASE';
+      } else {
+        animStage.classList.add('is-idle');
+        animTitle.textContent = 'Monitoring Spool & Print Release Pipeline';
+        animSub.textContent = latestJob
+          ? ('Last printed: ' + (latestJob.username || 'User') + ' - ' + (latestJob.documentName || 'Untitled') + ' (' + formatRelativePrintTime(latestJob.releasedAt || latestJob.submittedAt) + ')')
+          : 'Waiting for incoming print jobs...';
+        animMeta.textContent = 'LIVE 5s POLL';
+      }
+    }
+
+    var filter = nocState.printFilter || 'ALL';
+    var filtered = jobs.filter(function (j) {
+      var st = (j.status || '').toUpperCase();
+      if (filter === 'ACTIVE') return st === 'HELD' || st === 'RECEIVED' || st === 'RELEASING' || st === 'SUBMITTED';
+      if (filter === 'COMPLETED') return st === 'COMPLETED';
+      if (filter === 'FAILED') return st === 'FAILED';
+      return true;
+    });
+
+    var priority = { RELEASING: 0, SUBMITTED: 1, HELD: 2, RECEIVED: 3, FAILED: 4, COMPLETED: 5, CANCELLED: 6, EXPIRED: 7 };
+    filtered.sort(function (a, b) {
+      var pa = priority[(a.status || '').toUpperCase()];
+      var pb = priority[(b.status || '').toUpperCase()];
+      if (pa === undefined) pa = 9;
+      if (pb === undefined) pb = 9;
+      if (pa !== pb && (pa <= 3 || pb <= 3)) return pa - pb;
+      var ta = new Date(a.releasedAt || a.submittedAt || 0).getTime();
+      var tb = new Date(b.releasedAt || b.submittedAt || 0).getTime();
+      return tb - ta;
+    });
+
+    var slice = filtered.slice(0, 15);
+    if (!slice.length) {
+      tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; padding:18px; color:#64748B;">No print jobs matching filter.</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = slice.map(function (j) {
+      var st = (j.status || 'HELD').toUpperCase();
+      var badgeCls = 'status-muted';
+      var dotHtml = '';
+      var rowCls = '';
+      if (st === 'RELEASING' || st === 'SUBMITTED') {
+        badgeCls = 'status-releasing';
+        dotHtml = '<span class="noc-bulb printing" style="width:7px; height:7px;"></span>';
+        rowCls = ' class="noc-print-row-active"';
+      } else if (st === 'HELD' || st === 'RECEIVED') {
+        badgeCls = 'status-held';
+        dotHtml = '<span class="noc-bulb warning" style="width:7px; height:7px;"></span>';
+      } else if (st === 'COMPLETED') {
+        badgeCls = 'status-completed';
+      } else if (st === 'FAILED') {
+        badgeCls = 'status-failed';
+      }
+
+      var pages = (j.actualPrintedPages && j.actualPrintedPages > 0) ? j.actualPrintedPages : (j.pageCount || 1);
+      var copies = j.copies || 1;
+      var specs = pages + 'p × ' + copies + ' · ' + (j.color ? 'Color' : 'Mono') + ' · ' + (j.duplex ? 'Duplex' : '1-Sided');
+      var printerLabel = (j.targetPrinterName || j.targetPrinterCode || 'Virtual Queue');
+      var ts = j.releasedAt || j.submittedAt;
+
+      return '<tr' + rowCls + '>' +
+        '<td><span class="noc-print-badge ' + badgeCls + '">' + dotHtml + esc(st) + '</span></td>' +
+        '<td style="font-family:\'JetBrains Mono\',monospace; font-weight:700; color:#475569;">#' + esc(String(j.jobNumber || '--')) + '</td>' +
+        '<td style="font-weight:700;">' + esc(j.username || 'Unknown') + '</td>' +
+        '<td style="max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="' + esc(j.documentName || '') + '">' + esc(j.documentName || 'Untitled') + '</td>' +
+        '<td>' + esc(printerLabel) + '</td>' +
+        '<td style="font-size:11.5px; color:#475569;">' + esc(specs) + '</td>' +
+        '<td style="font-size:11.5px; color:#64748B; white-space:nowrap;">' + esc(formatRelativePrintTime(ts)) + '</td>' +
+      '</tr>';
+    }).join('');
+  }
 
   window.filterNocFloor = function (floor) {
     nocState.filterFloor = floor;
